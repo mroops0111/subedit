@@ -36,10 +36,23 @@ def test_a_sentence_in_english_is_foreign_to_chinese_prose(source: str) -> None:
         pytest.param('建立訂單 (CreateOrder) 會先檢查庫存。\n', id='a code name in parentheses'),
         pytest.param('執行 `docker compose up --build --remove-orphans` 啟動。\n', id='a command in a code span'),
         pytest.param('## API\n\n說明介面。\n', id='a lone name as a heading'),
+        pytest.param('禁止提交：API key、credentials、tokens\n', id='terms set apart by Chinese commas'),
+        pytest.param(
+            'Member 會從 Kdan service 同步 group info、roles、permissions。\n', id='terms outnumbering the Chinese'
+        ),
+        pytest.param('## stage_settings\n\n說明欄位。\n', id='an identifier as a heading'),
+        pytest.param('## Overview {#overview}\n\n說明。\n', id='a heading with its attribute block'),
+        pytest.param('![][image22] ![][image23]\n', id='images by reference'),
     ],
 )
 def test_english_carried_by_a_chinese_sentence_is_not_foreign(source: str) -> None:
     assert ids(markdown(source), TRADITIONAL_CHINESE) == []
+
+
+def test_a_phrase_in_english_after_a_chinese_label_is_foreign() -> None:
+    assert ids(markdown('說明：Available for every business plan and above.\n'), TRADITIONAL_CHINESE) == [
+        'foreign-language-sentence'
+    ]
 
 
 def test_a_chinese_sentence_is_foreign_to_english_prose_once_it_outweighs_the_english() -> None:

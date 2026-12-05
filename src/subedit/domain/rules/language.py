@@ -11,8 +11,10 @@ from ..models.rule_option import CountOption, CountRole
 from ..ports.rule import MeasuredRule, Rule, RuleContext
 
 
-# How much of another language a sentence that outweighs its own language with it must hold to be foreign,
-# counted in the unit its script is counted in, so a sentence carrying a few terms reads as the language it is in.
+# How much of another language a sentence that outweighs its own with it must hold in a row to be foreign,
+# counted in the unit its script is counted in.
+# A phrase runs on, while a list of terms set apart by commas does not,
+# so a sentence carrying a few terms reads as the language it is in.
 _MIN_FOREIGN_WORDS = CountOption('min-foreign-words', 4, CountRole.THRESHOLD)
 _MIN_FOREIGN_CHARACTERS = CountOption('min-foreign-characters', 4, CountRole.THRESHOLD)
 _MIN_FOREIGN_BY_SCRIPT: dict[Script, CountOption] = {LATIN: _MIN_FOREIGN_WORDS, HAN: _MIN_FOREIGN_CHARACTERS}
@@ -58,7 +60,7 @@ class ForeignLanguageSentenceRule(MeasuredRule[ProseUnit]):
         # Only a sentence the other language outweighs meets the minimum, so only its count weighs on it.
         for counted in _counted_sentences(unit, language, context):
             if counted.native and counted.outweighs(language):
-                yield Measurement(_MIN_FOREIGN_BY_SCRIPT[language.foreign_script], counted.foreign)
+                yield Measurement(_MIN_FOREIGN_BY_SCRIPT[language.foreign_script], counted.foreign_run)
 
 
 class ForeignScriptCharacterRule(Rule[ProseUnit]):
@@ -102,6 +104,8 @@ class _CountedSentence:
     text: str
     native: int
     foreign: int
+    # The most foreign units in a row, as a phrase or a clause in the other language runs.
+    foreign_run: int
 
     def outweighs(self, language: ProseLanguage) -> bool:
         return self.foreign > self.native * language.foreign_weight
@@ -109,7 +113,7 @@ class _CountedSentence:
     def is_foreign(self, language: ProseLanguage, minimum: int) -> bool:
         if not self.native:
             return self.foreign >= _WHOLLY_FOREIGN_MINIMUM
-        return self.foreign >= minimum and self.outweighs(language)
+        return self.foreign_run >= minimum and self.outweighs(language)
 
 
 def _counted_sentences(
@@ -123,7 +127,12 @@ def _counted_sentences(
             continue
         for sentence in Prose(segment.text, prose.markup).sentences(context.rule_set.abbreviations):
             judged = _judged_text(sentence.text)
-            yield _CountedSentence(sentence.text, language.script.count(judged), language.foreign_script.count(judged))
+            yield _CountedSentence(
+                sentence.text,
+                native=language.script.count(judged),
+                foreign=language.foreign_script.count(judged),
+                foreign_run=language.foreign_script.longest_run(judged),
+            )
 
 
 # Code, a URL, a quotation, and a parenthetical may each hold text in its source language, so none is counted.

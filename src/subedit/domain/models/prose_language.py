@@ -4,9 +4,16 @@ import importlib.resources
 import re
 
 
-_LATIN_WORD = re.compile(r'[A-Za-z]{2,}')
-# The unified ideographs, their first extension, and the compatibility ideographs.
-_HAN_CHARACTER = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
+# A word of two letters or more, standing apart from any digit or underscore, with no capital after a lowercase letter,
+# so an identifier such as stage_settings or SignTaskUsed, or a code such as DSCLD2019, is no word.
+_LATIN_WORD = re.compile(r"(?<![A-Za-z0-9_])(?![A-Za-z'-]*[a-z][A-Z])[A-Za-z][A-Za-z'-]*[A-Za-z](?![A-Za-z0-9_])")
+# Words in a row have nothing but spaces between them, and perhaps a lone letter such as a,
+# as a phrase does and a list of terms set apart by commas does not.
+_WORD_GAP = re.compile(r' +(?:[A-Za-z] +)*')
+# The unified ideographs, their first extension, and the compatibility ideographs,
+# with the full-width punctuation only Chinese text sets, so a list of terms set apart by 、 reads as Chinese.
+_HAN_CHARACTER = re.compile(r'[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff01-\uff0f\uff1a-\uff1f]')
+_HAN_RUN = re.compile(f'{_HAN_CHARACTER.pattern}+')
 # Pairs of a Simplified character and its Traditional one, each used only in its own written form.
 _SCRIPT_PAIRS = tuple(
     (line[0], line[1])
@@ -30,6 +37,10 @@ class Script(abc.ABC):
     def count(self, text: str) -> int:
         """How many units of the text are written in this script."""
 
+    @abc.abstractmethod
+    def longest_run(self, text: str) -> int:
+        """The most units of the text written in this script in a row, as a phrase or a clause runs."""
+
 
 class LatinScript(Script):
     """Latin letters, counted in words of two letters or more, since a lone letter is a symbol or a name."""
@@ -41,9 +52,19 @@ class LatinScript(Script):
     def count(self, text: str) -> int:
         return len(_LATIN_WORD.findall(text))
 
+    def longest_run(self, text: str) -> int:
+        longest = run = 0
+        previous_end = None
+        for word in _LATIN_WORD.finditer(text):
+            joined = previous_end is not None and _WORD_GAP.fullmatch(text[previous_end : word.start()])
+            run = run + 1 if joined else 1
+            longest = max(longest, run)
+            previous_end = word.end()
+        return longest
+
 
 class HanScript(Script):
-    """Chinese characters, counted one by one, since Chinese sets no space between its words."""
+    """Chinese characters and the punctuation only Chinese sets, counted one by one, as Chinese sets no space."""
 
     @property
     def unit(self) -> str:
@@ -51,6 +72,9 @@ class HanScript(Script):
 
     def count(self, text: str) -> int:
         return len(_HAN_CHARACTER.findall(text))
+
+    def longest_run(self, text: str) -> int:
+        return max((len(run.group()) for run in _HAN_RUN.finditer(text)), default=0)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

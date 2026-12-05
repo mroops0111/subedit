@@ -1,7 +1,7 @@
 import pytest
 
 from subedit.domain.models import Prose
-from subedit.domain.models.prose import text_width
+from subedit.domain.models.prose import is_protected, protected_spans, text_width
 from subedit.domain.models.reflow import BreakPolicy, break_cost, reflow_sentence
 
 
@@ -24,6 +24,19 @@ def texts(prose: Prose) -> list[str]:
 )
 def test_a_wide_character_fills_two_columns(text: str, expected: int) -> None:
     assert text_width(text) == expected
+
+
+@pytest.mark.parametrize(
+    ('text', 'kept'),
+    [
+        ('See [the guide][guide] now.', 'See [the guide]' + ' ' * 7 + ' now.'),
+        ('Overview {#overview}', 'Overview            '),
+    ],
+    ids=['a reference label', 'a heading attribute block'],
+)
+def test_markup_beside_prose_is_protected(text: str, kept: str) -> None:
+    spans = protected_spans(text)
+    assert ''.join(' ' if is_protected(offset, spans) else character for offset, character in enumerate(text)) == kept
 
 
 def test_empty_prose_has_no_sentences() -> None:

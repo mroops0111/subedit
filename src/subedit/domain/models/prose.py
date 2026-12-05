@@ -19,7 +19,8 @@ _URL = re.compile(r'\b(?:https?://|www\.)\S+')
 # A span opened by two backticks, as reStructuredText writes code, closes on two.
 _CODE_RUN = re.compile(r'(`+).+?\1')
 
-# A rule reading prose steps over code, a URL, an image's alt text, a link target, an autolink, and quoted words.
+# A rule reading prose steps over code, a URL, an image's alt text, a link target or reference label,
+# an autolink, a heading's attribute block such as {#overview}, and quoted words.
 # The code run comes first, since its backreference counts on being the first group.
 _PROTECTED = re.compile(
     '|'.join(
@@ -28,6 +29,8 @@ _PROTECTED = re.compile(
             _URL.pattern,
             r'!\[[^\]]*\]',
             r'\]\([^)]*\)',
+            r'(?<=\])\[[^\]]*\]',
+            r'\{#[^}]*\}',
             r'<[^>\s]+>',
             r'"[^"]*"',
             '“[^”]*”',
