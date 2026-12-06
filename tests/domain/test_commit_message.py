@@ -70,7 +70,7 @@ def test_a_body_is_laid_out_by_clause_within_the_width() -> None:
 
 
 def test_a_subject_is_measured_in_columns_where_a_wide_character_takes_two() -> None:
-    subject = '新增' * 20
+    subject = '\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 40
 
     assert len(subject) <= GIT_WIDTH
     assert 'subject-too-long' in ids(f'{subject}\n')

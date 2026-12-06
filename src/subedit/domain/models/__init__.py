@@ -19,7 +19,7 @@ from .markdown import MarkdownBlock, MarkdownBlockKind, MarkdownLine
 from .measurement import Measurement
 from .position import Encoding, Position, PositionMap, SourceRange
 from .prose import PLAIN_MARKUP, Prose, ProseMarkup, Sentence
-from .prose_language import PROSE_LANGUAGES, ProseLanguage, Script
+from .prose_language import ProseLanguage
 from .prose_map import ProseMap
 from .prose_unit import ProseLine, ProseUnit
 from .rule_option import (
@@ -38,7 +38,6 @@ from .text import TextEdit, apply_edits
 __all__ = [
     'LINE_PREFIX_LAYOUT',
     'PLAIN_MARKUP',
-    'PROSE_LANGUAGES',
     'QUOTED_DOC_LAYOUT',
     'SEVERITY_BY_NAME',
     'Baseline',
@@ -82,7 +81,6 @@ __all__ = [
     'RuleOption',
     'RuleSet',
     'RuleSettings',
-    'Script',
     'Sentence',
     'Severity',
     'SourceRange',

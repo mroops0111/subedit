@@ -5,7 +5,7 @@ from factories import commit_message, markdown, rule_set
 
 from subedit.application import CorpusMeter, CorpusStatistics, Distribution, OptionStatistics, SurfaceStatistics
 from subedit.domain import Document, RuleSet, RuleSettings
-from subedit.domain.models.prose_language import TRADITIONAL_CHINESE
+from subedit.domain.models.prose_language import ProseLanguage
 from subedit.infrastructure import ALL_RULES, DEFAULT_PARSER
 
 
@@ -202,10 +202,10 @@ def test_a_colon_the_rule_never_judges_measures_no_label(text: str) -> None:
     assert values(options, 'mid-sentence-colon max-label-words') == ()
 
 
-def test_the_english_in_a_sentence_it_outweighs_is_measured_where_chinese_is_declared() -> None:
+def test_the_english_run_in_a_chinese_sentence_it_outweighs_is_measured() -> None:
     measured = CorpusMeter(DEFAULT_PARSER, rules=ALL_RULES).run(
         (markdown('Please run the database migration first 再啟動。\n\n使用 Docker 部署。\n'),),
-        lambda _: dataclasses.replace(rule_set(), prose_language=TRADITIONAL_CHINESE),
+        lambda _: dataclasses.replace(rule_set(), prose_language=ProseLanguage('zh-Hant', 'Hant')),
     )
     options = {f'{option.rule_id} {option.option.name}': option for option in measured.surfaces[0].options}
 

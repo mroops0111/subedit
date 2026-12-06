@@ -1,7 +1,7 @@
 import pytest
 
 from subedit.domain.models import Prose
-from subedit.domain.models.prose import is_protected, protected_spans, text_width
+from subedit.domain.models.prose import enclosed_spans, is_protected, protected_spans, text_width
 from subedit.domain.models.reflow import BreakPolicy, break_cost, reflow_sentence
 
 
@@ -20,7 +20,7 @@ def texts(prose: Prose) -> list[str]:
 
 @pytest.mark.parametrize(
     ('text', 'expected'),
-    [('plain', 5), ('中文', 4), ('Read 設定檔。', 13), ('ＷＩＤＥ', 8)],
+    [('plain', 5), ('ＷＩＤＥ', 8), ('Read ＷＩＤＥ.', 14)],
 )
 def test_a_wide_character_fills_two_columns(text: str, expected: int) -> None:
     assert text_width(text) == expected
@@ -53,9 +53,9 @@ def test_sentences_split_on_terminators() -> None:
     assert texts(prose) == ['first one.', 'second one!', 'third one?', 'fourth']
 
 
-def test_a_full_width_terminator_ends_a_sentence_with_no_space_after_it() -> None:
-    prose = Prose('先讀設定檔。真的嗎？好！Then start the server.')
-    assert texts(prose) == ['先讀設定檔。', '真的嗎？', '好！', 'Then start the server.']
+def test_a_chinese_sentence_ends_at_its_full_stop_with_no_space_after_it() -> None:
+    prose = Prose('先讀設定檔。真的嗎？Then start the server.')
+    assert texts(prose) == ['先讀設定檔。', '真的嗎？', 'Then start the server.']
 
 
 def test_physical_lines_are_flattened_before_segmentation() -> None:
@@ -163,15 +163,14 @@ def test_a_closing_quote_after_a_terminator_still_ends_the_sentence() -> None:
 @pytest.mark.parametrize(
     'text',
     [
-        '他說「停。」然後離開。',
         'a paragraph of 「。」 was delivered where one was planned.',
-        'the model wrote "先處理這個查詢。" in one message and called the tool in the next.',
-        '確定要儲存嗎（Are you sure? It cannot be undone.）',
+        'the model wrote “ＯＫ。” in one message and called the tool in the next.',
+        'the dialog asks （Are you sure? It cannot be undone.） before it saves.',
         'the panel cut it to 「394716799....」 with the share gone.',
-        'a Chinese sentence ends at 。, ！, or ？ with no space after it.',
+        'a full-width stop such as 。 or ？ standing apart ends no sentence.',
     ],
 )
-def test_a_stop_inside_a_quotation_or_full_width_brackets_ends_no_sentence(text: str) -> None:
+def test_a_stop_inside_a_quotation_or_brackets_of_any_width_or_standing_apart_ends_no_sentence(text: str) -> None:
     assert texts(Prose(text)) == [text]
 
 
@@ -273,7 +272,7 @@ def test_an_unindented_line_after_a_list_is_prose_again() -> None:
     assert any('A sentence at the left margin.' in line for segment in flowing for line in segment.lines)
 
 
-def test_an_unindented_line_after_a_list_item_ending_in_a_full_width_stop_is_prose_again() -> None:
+def test_an_unindented_line_after_a_chinese_list_item_is_prose_again() -> None:
     prose = Prose('1. 第一項。\n左邊界的一句話。')
     flowing = [segment for segment in prose.segments() if not segment.is_literal]
 
@@ -399,3 +398,19 @@ def test_a_layout_left_without_lists_takes_the_longest_opening_line() -> None:
         reflow_sentence(GATEWAY, width=100)[0]
         == 'Goes through the full Gateway assembly, so the auth resolver, base URL,'
     )
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        pytest.param('a value in [low, high) is kept', (), id='a half-open interval'),
+        pytest.param('read (the guide) first', ((5, 16),), id='parentheses'),
+        pytest.param(
+            'a label read \N{LEFT CORNER BRACKET}OK\N{RIGHT CORNER BRACKET} here', ((13, 17),), id='corner brackets'
+        ),
+    ],
+)
+def test_a_bracket_of_any_script_encloses_only_up_to_its_own_closing_bracket(
+    text: str, expected: tuple[tuple[int, int], ...]
+) -> None:
+    assert enclosed_spans(text) == expected

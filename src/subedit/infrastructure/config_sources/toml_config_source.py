@@ -4,9 +4,12 @@ import pathlib
 import tomllib
 import typing
 
+import langcodes
+import regex
+
 from ...domain.models.diagnostic import RuleMetadata
 from ...domain.models.file_type import FileType
-from ...domain.models.prose_language import PROSE_LANGUAGES
+from ...domain.models.prose_language import ProseLanguage, script_letters
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
@@ -256,15 +259,28 @@ class TomlConfigSource:
             disabled_external_ids=frozenset(disabled_external_ids),
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
-            prose_language=PROSE_LANGUAGES[prose_language] if prose_language else None,
+            prose_language=_prose_language(prose_language) if prose_language else None,
         )
 
 
 def _check_prose_language(table: str, tag: str | None) -> None:
-    if tag is not None and tag not in PROSE_LANGUAGES:
-        raise ConfigError(
-            f'{table}.prose-language: {tag!r} is not a language subedit checks, it checks {", ".join(PROSE_LANGUAGES)}'
-        )
+    if tag is None:
+        return
+    if not langcodes.tag_is_valid(tag):
+        raise ConfigError(f'{table}.prose-language: {tag!r} is not a BCP 47 language tag, such as en, ja, or pt-BR')
+    try:
+        script_letters(_script(tag))
+    except regex.error:
+        raise ConfigError(f'{table}.prose-language: {tag!r} names no script that Unicode defines') from None
+
+
+def _prose_language(tag: str) -> ProseLanguage:
+    return ProseLanguage(tag, _script(tag))
+
+
+# A tag that names no script, such as en, is written in the one CLDR finds most likely, such as Latn.
+def _script(tag: str) -> str:
+    return langcodes.Language.get(tag).maximize().script or ''
 
 
 def _stamp(path: pathlib.Path) -> _FileStamp:

@@ -1,7 +1,10 @@
 import dataclasses
+import functools
 import re
 import typing
 import unicodedata
+
+import regex
 
 from .abbreviations import ends_no_sentence
 
@@ -9,20 +12,23 @@ from .abbreviations import ends_no_sentence
 # A numbered, bulleted, or lettered list item's marker, with the space after it.
 LIST_MARKER = re.compile(r'(?:[0-9]+[.)]|[-*+]|[a-zA-Z][.)])\s+')
 
-_SENTENCE_END = re.compile(r'[.!?。！？]')
-# Chinese sets no space after its full-width stops, so one closing a word ends a sentence wherever it falls,
-# and one standing apart, as a mark named in English, ends none.
-_FULL_WIDTH_STOPS = frozenset('。！？')
+# Any character Unicode marks as ending a sentence, such as a period, a full-width stop, or a danda.
+_SENTENCE_END = regex.compile(r'\p{Sentence_Terminal}')
+# An ASCII terminal ends a sentence only before a space,
+# while a script set without spaces puts none after its own, so one of those ends a sentence wherever it falls.
+_ASCII_TERMINALS = frozenset('.!?')
 # How far past a period an abbreviation looks for the word after it, so splitting never copies the rest of the text.
 _LOOKAHEAD = 33
 # A colon ends a lead-in as a period ends a sentence, so the line after either opens something new.
-_ENDS_A_SENTENCE = re.compile(r'[.!?:。！？：]["\')\]」』）]*\s*$')
+# It matches a line in its compatibility form, so a full-width colon reads as a colon.
+_ENDS_A_SENTENCE = regex.compile(r'[\p{Sentence_Terminal}:]["\'\p{Pe}\p{Pf}]*\s*$')
 _TRAILING_WORD = re.compile(r'([A-Za-z][A-Za-z.]*)$')
 _URL = re.compile(r'\b(?:https?://|www\.)\S+')
 # A span opened by two backticks, as reStructuredText writes code, closes on two.
 _CODE_RUN = re.compile(r'(`+).+?\1')
-# A quotation keeps its own full-width stops, so one quoted inside an English sentence ends no sentence around it.
-_QUOTATION = re.compile('"[^"]*"|“[^”]*”|「[^」]*」')
+# A quotation keeps a terminal of a script set without spaces,
+# so one quoted inside a sentence ends no sentence around it.
+_QUOTATION = regex.compile(r'"[^"]*"|\p{Pi}[^\p{Pf}]*\p{Pf}')
 
 # A rule reading prose steps over code, a URL, an image's alt text, a link target or reference label,
 # an autolink, a heading's attribute block such as {#overview}, and quoted words.
@@ -37,12 +43,13 @@ _PROTECTED = re.compile(
             r'(?<=\])\[[^\]]*\]',
             r'\{#[^}]*\}',
             r'<[^>\s]+>',
-            _QUOTATION.pattern,
+            r'"[^"]*"',
+            '“[^”]*”',
+            '「[^」]*」',
         )
     )
 )
 
-_BRACKET_PAIRS = {'(': ')', '[': ']', '{': '}', '（': '）'}
 _FENCE = re.compile(r'^\s*(```|~~~)')
 _LITERAL_DELIMITER = '\\b'
 _CLOSING_MARKS = '"\')]}'
@@ -197,7 +204,9 @@ class Prose:
     # A wrapped list item is indented under its marker, or left at the margin while its sentence runs on,
     # so the continuation belongs to the item instead of opening a paragraph.
     def _continues_list_item(self, line: str, previous_line: str, inside_list: bool) -> bool:
-        return inside_list and (line[:1].isspace() or not _ENDS_A_SENTENCE.search(previous_line))
+        return inside_list and (
+            line[:1].isspace() or not _ENDS_A_SENTENCE.search(unicodedata.normalize('NFKC', previous_line))
+        )
 
     def _is_list_item(self, line: str) -> bool:
         return bool(LIST_MARKER.match(line.lstrip()))
@@ -227,7 +236,7 @@ class Prose:
                 end += 1
             if is_protected(sentence_end.start(), sheltered):
                 continue
-            if sentence_end.group() in _FULL_WIDTH_STOPS and is_protected(sentence_end.start(), quoted):
+            if sentence_end.group() not in _ASCII_TERMINALS and is_protected(sentence_end.start(), quoted):
                 continue
             if not self._terminates_a_sentence(text, sentence_end.start(), abbreviations):
                 continue
@@ -246,7 +255,8 @@ class Prose:
         return tuple(spans)
 
     def _terminates_a_sentence(self, text: str, offset: int, abbreviations: frozenset[str]) -> bool:
-        if text[offset] in _FULL_WIDTH_STOPS:
+        # A terminal standing apart, as a mark named in a sentence, ends none.
+        if text[offset] not in _ASCII_TERMINALS:
             return offset > 0 and not text[offset - 1].isspace()
         if text[offset] != '.':
             return self._followed_by_break(text, offset)
@@ -297,8 +307,8 @@ def enclosed_spans(sentence: str) -> tuple[tuple[int, int], ...]:
     for offset, character in enumerate(sentence):
         if any(start <= offset < end for start, end in spans):
             continue
-        if character in _BRACKET_PAIRS:
-            open_brackets.append((_BRACKET_PAIRS[character], offset))
+        if closing := _closing_bracket(character):
+            open_brackets.append((closing, offset))
         elif open_brackets and character == open_brackets[-1][0]:
             spans.append((open_brackets.pop()[1], offset + 1))
     return tuple(spans)
@@ -340,3 +350,16 @@ def _word_pattern(word: str) -> str:
     if word[-1:].isascii() and word[-1:].isalnum():
         pattern = rf'{pattern}(?!\w)'
     return pattern
+
+
+# Unicode names an opening bracket of any script or width as the left or opening one of its pair,
+# so the closing one, such as ) for ( or 」 for 「, is the bracket of the same name on the right.
+@functools.cache
+def _closing_bracket(character: str) -> str:
+    if unicodedata.category(character) != 'Ps':
+        return ''
+    name = unicodedata.name(character, '').replace('LEFT', 'RIGHT').replace('OPENING', 'CLOSING')
+    try:
+        return unicodedata.lookup(name)
+    except KeyError:
+        return ''

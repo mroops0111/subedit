@@ -6,7 +6,6 @@ from ..domain.rules import (
     DiscouragedWordRule,
     FileHeaderCommentRule,
     ForeignLanguageSentenceRule,
-    ForeignScriptCharacterRule,
     HeadingNotNounPhraseRule,
     HeadingTitleCaseRule,
     HeadingWrappedInBoldRule,
@@ -86,7 +85,7 @@ MARKDOWN_RULES = (
     MissingLeadSentenceRule(),
     HeadingNotNounPhraseRule(),
 )
-LANGUAGE_RULES = (ForeignLanguageSentenceRule(), ForeignScriptCharacterRule())
+LANGUAGE_RULES = (ForeignLanguageSentenceRule(),)
 COMMIT_RULES = (SubjectTooLongRule(), SubjectStyleRule(), SubjectNotImperativeRule(), SubjectRunsIntoBodyRule())
 ALL_RULES = (
     LAYOUT_RULES + REWRITE_RULES + STRUCTURAL_RULES + WORDING_RULES + LANGUAGE_RULES + MARKDOWN_RULES + COMMIT_RULES

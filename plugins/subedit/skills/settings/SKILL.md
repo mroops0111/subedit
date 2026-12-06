@@ -64,7 +64,7 @@ Derive each suggestion by these rules, so the same repository always gets the sa
 - **Minimum**: keep the default when the repository's p5 is at or above it. Otherwise suggest the p5.
 - **Threshold**: suggest nothing. A threshold sorts text into kinds, such as `max-item-words` telling a list item from a clause, so the measurements mix both kinds and no value lets more text simply pass. Show the distribution, say what a higher and a lower value each change, and ask with no option recommended.
 - **Width**: match the width another tool already sets. Without one, suggest the narrowest candidate width that leaves under 1% of sentences unable to break. A commit message keeps git's 72 unless the history runs wider at p95.
-- **Prose Language**: suggest the language most of the Markdown is written in, per surface where comments or commit messages keep to another, such as English comments beside Chinese docs. Suggest none where the prose mixes languages on purpose.
+- **Prose Language**: suggest the language most of the Markdown is written in, per surface where comments or commit messages keep to another, such as English comments beside docs in another language. Name it by its BCP 47 tag, such as `en` or `ja`. Suggest none where the prose mixes languages on purpose.
 - **Commit Style**: suggest `conventional` when most recent subjects open with a type such as `feat:`, and list the types they use. Otherwise suggest `git`.
 - **Exceptions**: suggest a word for `exceptions` only when the Title Case findings flag a name the project writes in lowercase, such as a product or a command.
 - **Exclude**: suggest a path only when its findings are many and it holds prose nobody writes by hand, such as generated docs or test fixtures.

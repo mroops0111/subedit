@@ -74,7 +74,8 @@ def test_line_width_counts_indent_and_marker() -> None:
 
 
 def test_line_width_counts_a_wide_character_as_two_columns() -> None:
-    first, second = '中' * 14 + ',', 'and ' + '文' * 14 + '.'
+    wide = '\N{FULLWIDTH LATIN CAPITAL LETTER W}'
+    first, second = wide * 14 + ',', 'and ' + wide * 14 + '.'
     source = f'def f():\n    # {first} {second}\n    pass\n'
 
     assert len(f'    # {first} {second}') <= 50
