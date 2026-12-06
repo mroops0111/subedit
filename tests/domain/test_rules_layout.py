@@ -73,6 +73,15 @@ def test_line_width_counts_indent_and_marker() -> None:
     assert 'line-too-long' in [item.rule_id for item in lint(deep, width=width).diagnostics]
 
 
+def test_line_width_counts_a_wide_character_as_two_columns() -> None:
+    first, second = '中' * 14 + ',', 'and ' + '文' * 14 + '.'
+    source = f'def f():\n    # {first} {second}\n    pass\n'
+
+    assert len(f'    # {first} {second}') <= 50
+    assert 'line-too-long' in [item.rule_id for item in lint(source, width=50).diagnostics]
+    assert fixed(source, width=50) == f'def f():\n    # {first}\n    # {second}\n    pass\n'
+
+
 def test_line_width_stays_silent_when_the_block_already_fits() -> None:
     source = 'def f():\n    # short.\n    pass\n'
     assert 'line-too-long' not in [item.rule_id for item in lint(source, width=80).diagnostics]

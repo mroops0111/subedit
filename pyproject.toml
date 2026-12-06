@@ -110,9 +110,12 @@ line-ending = "auto"
 "__init__.py" = ["F401"]
 # These modules match CJK punctuation by design, so a full-width character is the point, not a typo.
 "src/subedit/domain/rules/style.py" = ["RUF001"]
+"src/subedit/domain/rules/language.py" = ["RUF001"]
 "src/subedit/domain/models/prose.py" = ["RUF001"]
 "src/subedit/domain/models/title_case.py" = ["RUF001"]
 "tests/domain/test_style.py" = ["RUF001"]
+"tests/domain/test_language.py" = ["RUF001"]
+"tests/domain/test_prose.py" = ["RUF001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["subedit"]

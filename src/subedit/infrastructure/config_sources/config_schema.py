@@ -40,6 +40,9 @@ class SubeditSection(pydantic.BaseModel):
     # Left unset, the width falls back to the language's own default.
     line_width: int | None = pydantic.Field(default=None, alias='line-width', gt=0)
     exclude: tuple[str, ...] = ()
+    # A BCP 47 tag, such as zh-Hant, which the config source checks against the languages subedit knows.
+    # Left unset, no rule checks which language the prose is in.
+    prose_language: str | None = pydantic.Field(default=None, alias='prose-language')
     # Each is written with its period, as in Dept., since the case and the period are matched as written.
     abbreviations: tuple[str, ...] = ()
 
@@ -61,6 +64,7 @@ class SurfaceTable(pydantic.BaseModel):
     # A document embedded in one of the surface's, such as a Markdown code block, is often an example,
     # so it is read only when the project asks.
     code_blocks: bool | None = pydantic.Field(default=None, alias='code-blocks')
+    prose_language: str | None = pydantic.Field(default=None, alias='prose-language')
     rules: dict[str, RuleEntry] = pydantic.Field(default_factory=dict)
 
 

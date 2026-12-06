@@ -3,6 +3,7 @@ import typing
 
 from ..domain.models.document import Document
 from ..domain.models.laid_out_prose import LaidOutProse
+from ..domain.models.prose import text_width
 from ..domain.models.prose_unit import ProseUnit
 from ..domain.models.rule_option import CountOption
 from ..domain.models.rule_set import RuleSet
@@ -128,7 +129,7 @@ class CorpusMeter:
                 unit_count += 1
                 self._measure_options(unit, context, option_values)
                 for sentence in unit.prose().sentences():
-                    sentence_lengths.append(len(sentence.text))
+                    sentence_lengths.append(text_width(sentence.text))
                     for width in self._candidate_widths:
                         if self._is_unbreakable(sentence.text, width):
                             unbreakable_counts[width] += 1
@@ -169,4 +170,4 @@ class CorpusMeter:
                 option_values.setdefault(key, []).append(measurement.value)
 
     def _is_unbreakable(self, sentence: str, width: int) -> bool:
-        return len(sentence) > width and ',' not in sentence
+        return text_width(sentence) > width and ',' not in sentence

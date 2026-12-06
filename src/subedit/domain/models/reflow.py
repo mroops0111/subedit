@@ -2,7 +2,7 @@ import dataclasses
 import itertools
 import re
 
-from .prose import Sentence, enclosed_spans
+from .prose import Sentence, enclosed_spans, text_width
 from .word_classes import (
     APPOSITION_MARKERS,
     ARTICLES,
@@ -56,7 +56,7 @@ def reflow_sentence(
     which leaves the overflow where a rewrite finds it.
     """
     opening_width = width if first_width is None else first_width
-    if len(sentence) <= opening_width:
+    if text_width(sentence) <= opening_width:
         return (sentence,)
     pieces = _comma_pieces(sentence)
     if len(pieces) == 1:
@@ -142,7 +142,7 @@ def is_legal(lines: tuple[str, ...], budgets: tuple[int, int], stub_floor: int) 
 
 def strands_stub(lines: tuple[str, ...], stub_floor: int) -> bool:
     """Whether a layout of several lines leaves one shorter than the stub floor."""
-    return len(lines) > 1 and min(map(len, lines)) < stub_floor
+    return len(lines) > 1 and min(map(text_width, lines)) < stub_floor
 
 
 def _comma_pieces(sentence: str) -> tuple[str, ...]:
@@ -175,7 +175,7 @@ def _pack(pieces: tuple[str, ...], width: int) -> tuple[str, ...]:
     current_line = ''
     for piece in pieces:
         candidate = f'{current_line} {piece}'.strip() if current_line else piece
-        if current_line and len(candidate) > width:
+        if current_line and text_width(candidate) > width:
             lines.append(current_line)
             current_line = piece
         else:
@@ -197,13 +197,13 @@ def _best_layout(
         line_width = opening_width if start == 0 else width
         for stop in range(start + 1, count + 1):
             line = ' '.join(pieces[start:stop])
-            if len(line) > line_width:
+            if text_width(line) > line_width:
                 break
             rest = best[stop]
             if rest is None:
                 continue
             (rest_lines, rest_stubs, rest_lists, rest_asides), rest_layout = rest
-            is_stub = (start, stop) != (0, count) and len(line) < policy.stub_floor
+            is_stub = (start, stop) != (0, count) and text_width(line) < policy.stub_floor
             splits_list = (
                 stop < count
                 and policy.list_item_words is not None
@@ -333,4 +333,4 @@ def _breaks_at_a_colon(lines: tuple[str, ...]) -> bool:
 
 def _fits(lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
     first_budget, body_budget = budgets
-    return all(len(line) <= (first_budget if index == 0 else body_budget) for index, line in enumerate(lines))
+    return all(text_width(line) <= (first_budget if index == 0 else body_budget) for index, line in enumerate(lines))

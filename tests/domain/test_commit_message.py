@@ -69,6 +69,13 @@ def test_a_body_is_laid_out_by_clause_within_the_width() -> None:
     assert fix('Read a message\n\nThe parser reads it\napart.\n') == 'Read a message\n\nThe parser reads it apart.\n'
 
 
+def test_a_subject_is_measured_in_columns_where_a_wide_character_takes_two() -> None:
+    subject = '新增' * 20
+
+    assert len(subject) <= GIT_WIDTH
+    assert 'subject-too-long' in ids(f'{subject}\n')
+
+
 def test_a_long_trailer_is_never_laid_out() -> None:
     assert (
         ids('Fix it\n\nCo-authored-by: A Person With A Very Long Name Indeed <a.person@a-long-domain.example.com>\n')
@@ -79,7 +86,7 @@ def test_a_long_trailer_is_never_laid_out() -> None:
 def test_a_subject_past_the_limit_needs_a_rewrite() -> None:
     subject = 'Fix ' + 'the parser ' * 7
     assert ids(subject.strip() + '\n') == ['subject-too-long']
-    assert ids('Fix the parser\n', **{'subject-too-long': RuleSettings(options={'max-subject-characters': 10})}) == [
+    assert ids('Fix the parser\n', **{'subject-too-long': RuleSettings(options={'max-subject-width': 10})}) == [
         'subject-too-long'
     ]
 

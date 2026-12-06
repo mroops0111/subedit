@@ -5,6 +5,8 @@ from ..domain.rules import (
     ContrastFramingRule,
     DiscouragedWordRule,
     FileHeaderCommentRule,
+    ForeignLanguageSentenceRule,
+    ForeignScriptCharacterRule,
     HeadingNotNounPhraseRule,
     HeadingTitleCaseRule,
     HeadingWrappedInBoldRule,
@@ -84,8 +86,11 @@ MARKDOWN_RULES = (
     MissingLeadSentenceRule(),
     HeadingNotNounPhraseRule(),
 )
+LANGUAGE_RULES = (ForeignLanguageSentenceRule(), ForeignScriptCharacterRule())
 COMMIT_RULES = (SubjectTooLongRule(), SubjectStyleRule(), SubjectNotImperativeRule(), SubjectRunsIntoBodyRule())
-ALL_RULES = LAYOUT_RULES + REWRITE_RULES + STRUCTURAL_RULES + WORDING_RULES + MARKDOWN_RULES + COMMIT_RULES
+ALL_RULES = (
+    LAYOUT_RULES + REWRITE_RULES + STRUCTURAL_RULES + WORDING_RULES + LANGUAGE_RULES + MARKDOWN_RULES + COMMIT_RULES
+)
 
 DEFAULT_CONFIG_SOURCE = TomlConfigSource(
     tuple(rule.metadata for rule in ALL_RULES),
@@ -120,6 +125,7 @@ __all__ = [
     'JAVASCRIPT',
     'JSON',
     'LANGUAGES',
+    'LANGUAGE_RULES',
     'LAYOUT_RULES',
     'MARKDOWN_RULES',
     'PATH_ALIASES',

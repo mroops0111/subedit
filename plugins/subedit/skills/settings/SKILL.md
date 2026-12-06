@@ -26,10 +26,10 @@ Discuss one category per round, in this order, since an earlier answer changes w
 | Round | Category | Settings | Evidence |
 | --- | --- | --- | --- |
 | 1 | Width | `[subedit] line-width`, `[surfaces.<name>] line-width` | `physical_widths`, `unbreakable_sentences_by_width`, the width other tools set |
-| 2 | Length Limits | `comment-too-long` line counts, `max-subject-characters` | Option distributions |
-| 3 | Line Breaks | `min-line-characters`, `max-item-words` | Option distributions |
+| 2 | Length Limits | `comment-too-long` line counts, `max-subject-width` | Option distributions |
+| 3 | Line Breaks | `min-line-width`, `max-item-words` | Option distributions |
 | 4 | Labels | `max-label-words`, `max-bold-label-words`, `max-full-width-label-characters`, `max-tag-words` | Option distributions |
-| 5 | Conventions | Title Case `style`, heading `levels`, `exceptions`, `parenthesis-style`, `subject-style` and `types`, `discouraged-word` replacements, `abbreviations`, `exclude` | Findings, commit subjects, and the author |
+| 5 | Conventions | `prose-language`, Title Case `style`, heading `levels`, `exceptions`, `parenthesis-style`, `subject-style` and `types`, `discouraged-word` replacements, `abbreviations`, `exclude` | Findings, commit subjects, the prose itself, and the author |
 | 6 | Levels | Each rule as `error`, `warning`, or `off`, and each surface on or off | Findings by rule |
 
 ## Round Format
@@ -43,7 +43,7 @@ Every round has the same three parts, written in the language the user writes in
    | --- | --- | --- | --- | --- | --- |
    | `max-plain-lines` | 4 | 4 | p50 1, p95 2, max 4 | 0 | 4, kept |
 
-   For a `maximum`, Repository gives p50, p95, and max. For a `minimum`, such as `min-line-characters`, it gives min, p5, and p50. For a `threshold`, it gives p25, p50, and p75. Findings is the count of findings of the rule the setting belongs to.
+   For a `maximum`, Repository gives p50, p95, and max. For a `minimum`, such as `min-line-width`, it gives min, p5, and p50. For a `threshold`, it gives p25, p50, and p75. Findings is the count of findings of the rule the setting belongs to.
 3. **Questions**: one AskUserQuestion call per round, with one question per setting that has a choice to make, and at most four per call. A round with more settings takes further calls.
 
 Each question follows the same shape.
@@ -59,11 +59,12 @@ Wait for the answers before the next round.
 Derive each suggestion by these rules, so the same repository always gets the same suggestion.
 
 - **Role**: pick the rule below by the count's `role`, never by its name. A count named `max-` may still be a `threshold`.
-- **Standard**: keep a limit that a tool outside the project imposes, such as `max-subject-characters`, which GitHub and `git log --oneline` cut at. Show the measurement, and recommend the default even when the history runs past it.
+- **Standard**: keep a limit that a tool outside the project imposes, such as `max-subject-width`, which GitHub and `git log --oneline` cut at. Show the measurement, and recommend the default even when the history runs past it.
 - **Maximum**: keep the default when the repository's p95 fits within it. Otherwise suggest the p95, never past the max. What still lies beyond is prose worth rewriting, not a reason to raise the limit further.
 - **Minimum**: keep the default when the repository's p5 is at or above it. Otherwise suggest the p5.
 - **Threshold**: suggest nothing. A threshold sorts text into kinds, such as `max-item-words` telling a list item from a clause, so the measurements mix both kinds and no value lets more text simply pass. Show the distribution, say what a higher and a lower value each change, and ask with no option recommended.
 - **Width**: match the width another tool already sets. Without one, suggest the narrowest candidate width that leaves under 1% of sentences unable to break. A commit message keeps git's 72 unless the history runs wider at p95.
+- **Prose Language**: suggest the language most of the Markdown is written in, per surface where comments or commit messages keep to another, such as English comments beside Chinese docs. Suggest none where the prose mixes languages on purpose.
 - **Commit Style**: suggest `conventional` when most recent subjects open with a type such as `feat:`, and list the types they use. Otherwise suggest `git`.
 - **Exceptions**: suggest a word for `exceptions` only when the Title Case findings flag a name the project writes in lowercase, such as a product or a command.
 - **Exclude**: suggest a path only when its findings are many and it holds prose nobody writes by hand, such as generated docs or test fixtures.

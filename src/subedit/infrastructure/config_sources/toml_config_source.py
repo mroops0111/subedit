@@ -6,6 +6,7 @@ import typing
 
 from ...domain.models.diagnostic import RuleMetadata
 from ...domain.models.file_type import FileType
+from ...domain.models.prose_language import PROSE_LANGUAGES
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
@@ -150,8 +151,10 @@ class TomlConfigSource:
                     f'surfaces.{surface}: is not a surface subedit reads, it reads {", ".join(known_surfaces)}'
                 )
         self._check_rules('rules', config_file.rules)
+        _check_prose_language('subedit', config_file.subedit.prose_language)
         for surface, section in config_file.surface_tables.items():
             self._check_rules(f'surfaces.{surface}.rules', section.rules)
+            _check_prose_language(f'surfaces.{surface}', section.prose_language)
 
     # A rule subedit does not define belongs to a delegated tool, whose options it cannot know.
     # A delegated tool names its rules Style.Rule, as Vale and AutoCorrect do,
@@ -198,7 +201,10 @@ class TomlConfigSource:
         return next((file_type for file_type in self._file_types if file_type.matches(pathlib.Path(path))), None)
 
     def _to_rule_set(self, config_file: ConfigFile, path: str) -> RuleSet:
-        project_rules = self._rule_set(config_file, config_file.rules, self._width(config_file, path))
+        project_language = config_file.subedit.prose_language
+        project_rules = self._rule_set(
+            config_file, config_file.rules, self._width(config_file, path), prose_language=project_language
+        )
         by_language: dict[str, RuleSet] = {}
         for file_type in self._file_types:
             if file_type.surface in config_file.off_surfaces:
@@ -209,7 +215,11 @@ class TomlConfigSource:
                 if file_type.surface == surface:
                     width = section.line_width or file_type.line_width or project_rules.line_width
                     by_language[file_type.language_id] = self._rule_set(
-                        config_file, rules, width, reads_embedded=bool(section.code_blocks)
+                        config_file,
+                        rules,
+                        width,
+                        reads_embedded=bool(section.code_blocks),
+                        prose_language=section.prose_language or project_language,
                     )
         return dataclasses.replace(project_rules, by_language=by_language)
 
@@ -220,6 +230,7 @@ class TomlConfigSource:
         line_width: int,
         *,
         reads_embedded: bool = False,
+        prose_language: str | None = None,
     ) -> RuleSet:
         enabled_ids = set(self._available_rule_ids)
         disabled_external_ids: set[str] = set()
@@ -245,6 +256,14 @@ class TomlConfigSource:
             disabled_external_ids=frozenset(disabled_external_ids),
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
+            prose_language=PROSE_LANGUAGES[prose_language] if prose_language else None,
+        )
+
+
+def _check_prose_language(table: str, tag: str | None) -> None:
+    if tag is not None and tag not in PROSE_LANGUAGES:
+        raise ConfigError(
+            f'{table}.prose-language: {tag!r} is not a language subedit checks, it checks {", ".join(PROSE_LANGUAGES)}'
         )
 
 

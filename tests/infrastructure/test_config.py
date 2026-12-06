@@ -57,10 +57,10 @@ def test_a_severity_string_is_honoured(project: Project) -> None:
 
 
 def test_a_table_carries_severity_and_options(project: Project) -> None:
-    target = configured(project, '[rules]\nline-too-short = { severity = "warning", min-line-characters = 30 }\n')
+    target = configured(project, '[rules]\nline-too-short = { severity = "warning", min-line-width = 30 }\n')
     settings = source().resolve(str(target)).settings_for('line-too-short')
     assert settings.severity is Severity.WARNING
-    assert settings.options == {'min-line-characters': 30}
+    assert settings.options == {'min-line-width': 30}
 
 
 def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None:
@@ -87,7 +87,7 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
         ),
         pytest.param(
             '[rules]\nline-too-short = { minimum_characters = 30 }\n',
-            'minimum_characters: is not an option of line-too-short, it takes min-line-characters',
+            'minimum_characters: is not an option of line-too-short, it takes min-line-width',
             id='snake case option',
         ),
         pytest.param(
@@ -96,7 +96,7 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
             id='option of a rule with none',
         ),
         pytest.param(
-            '[rules]\nline-too-short = { min-line-characters = "30" }\n',
+            '[rules]\nline-too-short = { min-line-width = "30" }\n',
             'must be a whole number of zero or more',
             id='option type',
         ),
@@ -267,6 +267,32 @@ def test_a_surface_switched_off_is_read_by_nothing(project: Project, surface: st
 def test_a_surface_takes_off_or_a_table_and_nothing_else(project: Project) -> None:
     with pytest.raises(ConfigError, match=re.escape('surfaces.markdown')):
         source().resolve(str(configured(project, '[surfaces]\nmarkdown = "warning"\n')))
+
+
+def test_a_prose_language_set_for_one_surface_reaches_that_surface_alone(project: Project) -> None:
+    project.write(CONFIG_NAME, '[surfaces.markdown]\nprose-language = "zh-Hant"\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('notes.md', '# Notes\n')))
+
+    language = rules.for_language('markdown').prose_language
+    assert language is not None
+    assert language.tag == 'zh-Hant'
+    assert rules.for_language('python').prose_language is None
+
+
+def test_a_surface_declares_its_own_prose_language_over_the_projects(project: Project) -> None:
+    project.write(CONFIG_NAME, '[subedit]\nprose-language = "zh-Hant"\n\n[surfaces.comments]\nprose-language = "en"\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('notes.md', '# Notes\n')))
+
+    tags = {language_id: rules.for_language(language_id).prose_language for language_id in ('markdown', 'python')}
+    assert {language_id: language.tag for language_id, language in tags.items() if language} == {
+        'markdown': 'zh-Hant',
+        'python': 'en',
+    }
+
+
+def test_a_prose_language_subedit_does_not_check_is_an_error(project: Project) -> None:
+    with pytest.raises(ConfigError, match=re.escape("surfaces.markdown.prose-language: 'ja' is not a language")):
+        source().resolve(str(configured(project, '[surfaces.markdown]\nprose-language = "ja"\n')))
 
 
 def commit_message_in(project: Project, body: str) -> pathlib.Path:

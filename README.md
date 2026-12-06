@@ -398,7 +398,7 @@ heading-title-case = { style = "chicago", exceptions = ["npm"] }
 In `pyproject.toml`, the same keys sit under `[tool.subedit]`, `[tool.subedit.rules]`, `[tool.subedit.rules.<name>]`, `[tool.subedit.surfaces]`, and `[tool.subedit.surfaces.<name>]`.
 
 <details>
-<summary><b>Settings</b>: the width, excluded paths, abbreviations, and what each surface sets</summary>
+<summary><b>Settings</b>: the width, excluded paths, abbreviations, the prose language, and what each surface sets</summary>
 
 <br>
 
@@ -409,12 +409,14 @@ In `pyproject.toml`, the same keys sit under `[tool.subedit]`, `[tool.subedit.ru
 | `line-width` | Integer | Each surface's own, below | The column a line laid out against a width must fit, counting indent and delimiter |
 | `exclude` | List of globs | `[]` | Paths a directory walk skips, relative to the config file |
 | `abbreviations` | List of strings | `[]` | Abbreviations whose period ends no sentence, each written with its period and its case, such as `"Dept."` |
+| `prose-language` | `en`, `zh-Hant`, or `zh-Hans` | None | The language the prose is written in, which the language rules check |
 
 `[surfaces.<name>]` holds the settings for one surface, over those for every surface.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `line-width` | Integer | The surface's own, below | The width for this surface alone |
+| `prose-language` | `en`, `zh-Hant`, or `zh-Hans` | The project's | The language this surface's prose is written in |
 | `code-blocks` | Boolean | `false` | Whether the code blocks this surface holds are read, each as a file of its language, which only Markdown holds |
 | `rules` | Table | `{}` | Rules set for this surface alone, laid over `[rules]` |
 

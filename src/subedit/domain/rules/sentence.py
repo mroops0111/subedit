@@ -3,13 +3,13 @@ import typing
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
 from ..models.laid_out_prose import LaidOutProse
 from ..models.measurement import Measurement
-from ..models.prose import Prose
+from ..models.prose import Prose, text_width
 from ..models.reflow import BreakPolicy, reflow_sentence, serial_item_words
 from ..models.rule_option import CountOption, CountRole
 from ..ports.rule import MeasuredRule, Rule, RuleContext
 
 
-_MINIMUM_CHARACTERS = CountOption('min-line-characters', 24, CountRole.MINIMUM)
+_MIN_LINE_WIDTH = CountOption('min-line-width', 24, CountRole.MINIMUM)
 # A piece this short between two commas may be a list item.
 _MAX_ITEM_WORDS = CountOption('max-item-words', 3, CountRole.THRESHOLD)
 _BRACKET_NOTE = 'A comma inside brackets or a code span separates items, so it is no place to break. '
@@ -29,7 +29,7 @@ def break_policy(context: RuleContext) -> BreakPolicy:
     short = LineTooShortRule.metadata.rule_id
     split = MidListBreakRule.metadata.rule_id
     return BreakPolicy(
-        stub_floor=context.settings(short).value(_MINIMUM_CHARACTERS) if rule_set.is_enabled(short) else 0,
+        stub_floor=context.settings(short).value(_MIN_LINE_WIDTH) if rule_set.is_enabled(short) else 0,
         list_item_words=context.settings(split).value(_MAX_ITEM_WORDS) if rule_set.is_enabled(split) else None,
         abbreviations=rule_set.abbreviations,
     )
@@ -41,20 +41,20 @@ class LineTooShortRule(MeasuredRule[LaidOutProse]):
         summary='A sentence forced to break must not leave a line too short to read as a clause.',
         fix_kind=FixKind.REWRITE,
         default_severity=Severity.WARNING,
-        options=(_MINIMUM_CHARACTERS,),
+        options=(_MIN_LINE_WIDTH,),
     )
     surface = LaidOutProse
 
     def check(self, unit: LaidOutProse, context: RuleContext) -> typing.Iterable[Diagnostic]:
         minimum_length = break_policy(context).stub_floor
         for shortest_piece in _shortest_lines(unit, context):
-            if len(shortest_piece) >= minimum_length:
+            if text_width(shortest_piece) >= minimum_length:
                 continue
             yield Diagnostic(
                 rule_id=self.metadata.rule_id,
                 range=unit.range,
                 message=(
-                    f'Breaking this sentence leaves a line of {len(shortest_piece)} characters, below the minimum of '
+                    f'Breaking this sentence leaves a line {text_width(shortest_piece)} columns wide, below the minimum of '
                     f'{minimum_length}, so the short line reads as a leftover rather than a clause. '
                     f'Rewrite it to fit one line, or split it into two complete sentences. '
                     f'The fragment is "{shortest_piece.strip()}".'
@@ -64,7 +64,7 @@ class LineTooShortRule(MeasuredRule[LaidOutProse]):
 
     def measure(self, unit: LaidOutProse, context: RuleContext) -> typing.Iterable[Measurement]:
         for shortest_piece in _shortest_lines(unit, context):
-            yield Measurement(_MINIMUM_CHARACTERS, len(shortest_piece))
+            yield Measurement(_MIN_LINE_WIDTH, text_width(shortest_piece))
 
 
 class UnbreakableSentenceRule(Rule[LaidOutProse]):
@@ -86,7 +86,7 @@ class UnbreakableSentenceRule(Rule[LaidOutProse]):
         for index, (sentence, budget) in enumerate(sentences):
             if is_summary(unit, index):
                 # A summary with nothing after it closes on its own line, so the quotes share its budget.
-                closing = len(unit.closing()) if len(sentences) == 1 else 0
+                closing = text_width(unit.closing()) if len(sentences) == 1 else 0
                 message = self._summary_message(sentence, budget - closing, unit.layout.summary_convention)
             else:
                 message = self._sentence_message(sentence, budget)
@@ -94,24 +94,24 @@ class UnbreakableSentenceRule(Rule[LaidOutProse]):
                 yield Diagnostic(rule_id=self.metadata.rule_id, range=unit.range, message=message, fix=Fix.rewrite())
 
     def _summary_message(self, sentence: str, budget: int, convention: str | None) -> str | None:
-        if len(sentence) <= budget:
+        if text_width(sentence) <= budget:
             return None
         return (
-            f'This summary runs to {len(sentence)} characters against a budget of {budget} characters, '
+            f'This summary runs {text_width(sentence)} columns wide against a budget of {budget} columns, '
             f'and {convention} asks that a summary fit one line, since indexing tools read only that line. '
             'Shorten it to what the object does, and move the detail into the body below it.'
         )
 
     def _sentence_message(self, sentence: str, budget: int) -> str | None:
-        longest_line = max(reflow_sentence(sentence, budget), key=len)
-        if len(longest_line) <= budget:
+        longest_line = max(reflow_sentence(sentence, budget), key=text_width)
+        if text_width(longest_line) <= budget:
             return None
         if longest_line == sentence:
             cause = 'contains no comma that ends a clause, so there is no legal place to break it'
         else:
-            cause = f'still leaves a line of {len(longest_line)} characters when broken at every clause comma'
+            cause = f'still leaves a line {text_width(longest_line)} columns wide when broken at every clause comma'
         return (
-            f'This sentence runs to {len(sentence)} characters against a budget of {budget} characters '
+            f'This sentence runs {text_width(sentence)} columns wide against a budget of {budget} columns '
             f'and {cause}. '
             f'{_BRACKET_NOTE if "," in sentence else ""}'
             'Add a comma at a clause boundary, or split it into two sentences. '
@@ -168,7 +168,7 @@ def _shortest_lines(unit: LaidOutProse, context: RuleContext) -> typing.Iterator
             continue
         split_pieces = reflow_sentence(sentence, budget, policy)
         if len(split_pieces) >= 2:
-            yield min(split_pieces, key=len)
+            yield min(split_pieces, key=text_width)
 
 
 def _prose_sentences(unit: LaidOutProse, context: RuleContext) -> tuple[str, ...]:

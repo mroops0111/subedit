@@ -77,8 +77,8 @@ def test_stats_as_json_names_each_count_role_and_leaves_an_empty_distribution_nu
     (surface,) = json.loads(capsys.readouterr().out)['surfaces']
     options = {option['option']: option for option in surface['options']}
     assert options['max-item-words']['role'] == 'threshold'
-    assert options['min-line-characters']['role'] == 'minimum'
-    assert options['min-line-characters']['distribution'] == {
+    assert options['min-line-width']['role'] == 'minimum'
+    assert options['min-line-width']['distribution'] == {
         'count': 0,
         'min': None,
         **dict.fromkeys(('p5', 'p10', 'p25', 'p50', 'p75', 'p90', 'p95', 'p99'), None),

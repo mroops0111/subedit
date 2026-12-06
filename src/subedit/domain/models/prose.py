@@ -9,17 +9,23 @@ from .abbreviations import ends_no_sentence
 # A numbered, bulleted, or lettered list item's marker, with the space after it.
 LIST_MARKER = re.compile(r'(?:[0-9]+[.)]|[-*+]|[a-zA-Z][.)])\s+')
 
-_SENTENCE_END = re.compile(r'[.!?]')
+_SENTENCE_END = re.compile(r'[.!?。！？]')
+# Chinese sets no space after its full-width stops, so one closing a word ends a sentence wherever it falls,
+# and one standing apart, as a mark named in English, ends none.
+_FULL_WIDTH_STOPS = frozenset('。！？')
 # How far past a period an abbreviation looks for the word after it, so splitting never copies the rest of the text.
 _LOOKAHEAD = 33
 # A colon ends a lead-in as a period ends a sentence, so the line after either opens something new.
-_ENDS_A_SENTENCE = re.compile(r'[.!?:]["\')\]]*\s*$')
+_ENDS_A_SENTENCE = re.compile(r'[.!?:。！？：]["\')\]」』）]*\s*$')
 _TRAILING_WORD = re.compile(r'([A-Za-z][A-Za-z.]*)$')
 _URL = re.compile(r'\b(?:https?://|www\.)\S+')
 # A span opened by two backticks, as reStructuredText writes code, closes on two.
 _CODE_RUN = re.compile(r'(`+).+?\1')
+# A quotation keeps its own full-width stops, so one quoted inside an English sentence ends no sentence around it.
+_QUOTATION = re.compile('"[^"]*"|“[^”]*”|「[^」]*」')
 
-# A rule reading prose steps over code, a URL, an image's alt text, a link target, an autolink, and quoted words.
+# A rule reading prose steps over code, a URL, an image's alt text, a link target or reference label,
+# an autolink, a heading's attribute block such as {#overview}, and quoted words.
 # The code run comes first, since its backreference counts on being the first group.
 _PROTECTED = re.compile(
     '|'.join(
@@ -28,15 +34,15 @@ _PROTECTED = re.compile(
             _URL.pattern,
             r'!\[[^\]]*\]',
             r'\]\([^)]*\)',
+            r'(?<=\])\[[^\]]*\]',
+            r'\{#[^}]*\}',
             r'<[^>\s]+>',
-            r'"[^"]*"',
-            '“[^”]*”',
-            '「[^」]*」',
+            _QUOTATION.pattern,
         )
     )
 )
 
-_BRACKET_PAIRS = {'(': ')', '[': ']', '{': '}'}
+_BRACKET_PAIRS = {'(': ')', '[': ']', '{': '}', '（': '）'}
 _FENCE = re.compile(r'^\s*(```|~~~)')
 _LITERAL_DELIMITER = '\\b'
 _CLOSING_MARKS = '"\')]}'
@@ -212,6 +218,7 @@ class Prose:
         if not text:
             return ()
         sheltered = self._sheltered_spans(text)
+        quoted = tuple((quotation.start(), quotation.end()) for quotation in _QUOTATION.finditer(text))
         found_sentences: list[Sentence] = []
         start = 0
         for sentence_end in _SENTENCE_END.finditer(text):
@@ -219,6 +226,8 @@ class Prose:
             if end < len(text) and text[end] in _CLOSING_MARKS:
                 end += 1
             if is_protected(sentence_end.start(), sheltered):
+                continue
+            if sentence_end.group() in _FULL_WIDTH_STOPS and is_protected(sentence_end.start(), quoted):
                 continue
             if not self._terminates_a_sentence(text, sentence_end.start(), abbreviations):
                 continue
@@ -237,6 +246,8 @@ class Prose:
         return tuple(spans)
 
     def _terminates_a_sentence(self, text: str, offset: int, abbreviations: frozenset[str]) -> bool:
+        if text[offset] in _FULL_WIDTH_STOPS:
+            return offset > 0 and not text[offset - 1].isspace()
         if text[offset] != '.':
             return self._followed_by_break(text, offset)
         if offset + 1 < len(text) and text[offset + 1].isdigit():
@@ -306,6 +317,11 @@ def is_protected(offset: int, spans: tuple[tuple[int, int], ...]) -> bool:
 def is_wide(character: str) -> bool:
     """Whether a character is set full width, as Chinese, Japanese, and Korean text and its punctuation are."""
     return bool(character) and unicodedata.east_asian_width(character) in {'W', 'F'}
+
+
+def text_width(text: str) -> int:
+    """The columns text fills, where a wide character takes two, as ruff, black, Prettier, and a terminal count it."""
+    return sum(2 if is_wide(character) else 1 for character in text)
 
 
 def words_pattern(words: typing.Iterable[str]) -> re.Pattern[str]:

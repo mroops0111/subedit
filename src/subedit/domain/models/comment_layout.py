@@ -1,6 +1,7 @@
 import dataclasses
 
 from .line_layout import LineLayout, PrefixedLine
+from .prose import text_width
 
 
 class QuotedDocLayout(LineLayout):
@@ -11,7 +12,7 @@ class QuotedDocLayout(LineLayout):
 
     def text_budget(self, lines: tuple[PrefixedLine, ...], width: int, *, first_line: bool) -> int:
         opening = lines[0]
-        return max(20, width - (opening.prefix_width if first_line else len(opening.indent)))
+        return max(20, width - (opening.prefix_width if first_line else text_width(opening.indent)))
 
     def closing(self, lines: tuple[PrefixedLine, ...]) -> str:
         return lines[-1].suffix or lines[0].delimiter.strip()
@@ -41,7 +42,7 @@ class FramedDocLayout(LineLayout):
     closing_line: str
 
     def text_budget(self, lines: tuple[PrefixedLine, ...], width: int, *, first_line: bool) -> int:
-        return max(20, width - len(lines[0].indent) - len(self.prefix))
+        return max(20, width - text_width(lines[0].indent + self.prefix))
 
     def rebuild(self, lines: tuple[PrefixedLine, ...], texts: tuple[str, ...], width: int) -> tuple[PrefixedLine, ...]:
         """Open the frame, unless the block sat on one line and its text, framed on both sides, still fits there."""

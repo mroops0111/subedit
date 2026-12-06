@@ -2,6 +2,7 @@ import abc
 import dataclasses
 
 from .position import SourceRange
+from .prose import text_width
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -16,11 +17,11 @@ class PrefixedLine:
 
     @property
     def physical_width(self) -> int:
-        return len(self.indent) + len(self.delimiter) + len(self.text) + len(self.suffix)
+        return text_width(self.indent + self.delimiter + self.text + self.suffix)
 
     @property
     def prefix_width(self) -> int:
-        return len(self.indent) + len(self.delimiter)
+        return text_width(self.indent + self.delimiter)
 
     def render(self) -> str:
         if not self.text and not self.suffix:
@@ -39,7 +40,7 @@ class LineLayout(abc.ABC):
 
     @abc.abstractmethod
     def text_budget(self, lines: tuple[PrefixedLine, ...], width: int, *, first_line: bool) -> int:
-        """The characters of text one line holds once the indent and the delimiter take their share."""
+        """The columns of text one line holds once the indent and the delimiter take their share."""
 
     @abc.abstractmethod
     def rebuild(self, lines: tuple[PrefixedLine, ...], texts: tuple[str, ...], width: int) -> tuple[PrefixedLine, ...]:
