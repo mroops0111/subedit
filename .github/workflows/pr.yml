@@ -1,7 +1,9 @@
 name: PR
 
+# GitHub restricts pull_request_target on a public repository, and labeling needs none of what it grants,
+# since the token of a pull request opened from a branch here may already write labels.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -10,6 +12,8 @@ permissions:
 
 jobs:
   label:
+    # A pull request from a fork runs with a read-only token, so it stays unlabeled until a maintainer labels it.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
