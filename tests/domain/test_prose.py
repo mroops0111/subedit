@@ -1,7 +1,15 @@
 import pytest
 
 from subedit.domain.models import Prose
-from subedit.domain.models.prose import enclosed_spans, is_protected, protected_spans, text_width
+from subedit.domain.models.prose import (
+    enclosed_spans,
+    is_protected,
+    join_lines,
+    opening_words,
+    protected_spans,
+    quotation_spans,
+    text_width,
+)
 from subedit.domain.models.reflow import BreakPolicy, break_cost, reflow_sentence
 
 
@@ -404,6 +412,11 @@ def test_a_layout_left_without_lists_takes_the_longest_opening_line() -> None:
     ('text', 'expected'),
     [
         pytest.param('a value in [low, high) is kept', (), id='a half-open interval'),
+        pytest.param(
+            '(he said \N{DOUBLE LOW-9 QUOTATION MARK}hi\N{LEFT DOUBLE QUOTATION MARK} and left) then',
+            ((0, 23),),
+            id='a low quotation mark, which names no partner',
+        ),
         pytest.param('read (the guide) first', ((5, 16),), id='parentheses'),
         pytest.param(
             'a label read \N{LEFT CORNER BRACKET}OK\N{RIGHT CORNER BRACKET} here', ((13, 17),), id='corner brackets'
@@ -414,3 +427,62 @@ def test_a_bracket_of_any_script_encloses_only_up_to_its_own_closing_bracket(
     text: str, expected: tuple[tuple[int, int], ...]
 ) -> None:
     assert enclosed_spans(text) == expected
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        pytest.param(
+            'install Python \N{FULLWIDTH DIGIT THREE}\N{FULLWIDTH FULL STOP}\N{FULLWIDTH DIGIT ONE} first',
+            id='a full-width decimal',
+        ),
+        pytest.param(
+            'he wrote \N{LEFT SINGLE QUOTATION MARK}it\N{RIGHT SINGLE QUOTATION MARK}s fine\N{IDEOGRAPHIC FULL STOP}\N{RIGHT SINGLE QUOTATION MARK} and left.',
+            id='an apostrophe inside a quotation',
+        ),
+    ],
+)
+def test_a_full_width_stop_that_ends_no_sentence_leaves_it_whole(text: str) -> None:
+    assert texts(Prose(text)) == [text]
+
+
+@pytest.mark.parametrize(
+    ('text', 'quoted'),
+    [
+        pytest.param(
+            'he said \N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}copied as written\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK} here',
+            '\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}copied as written\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}',
+            id='guillemets',
+        ),
+        pytest.param(
+            'he said \N{LEFT WHITE CORNER BRACKET}copied\N{RIGHT WHITE CORNER BRACKET} here',
+            '\N{LEFT WHITE CORNER BRACKET}copied\N{RIGHT WHITE CORNER BRACKET}',
+            id='white corner brackets',
+        ),
+        pytest.param(
+            'he said \N{LEFT SINGLE QUOTATION MARK}it\N{RIGHT SINGLE QUOTATION MARK}s copied\N{RIGHT SINGLE QUOTATION MARK} here',
+            '\N{LEFT SINGLE QUOTATION MARK}it\N{RIGHT SINGLE QUOTATION MARK}s copied\N{RIGHT SINGLE QUOTATION MARK}',
+            id='single quotes around an apostrophe',
+        ),
+        pytest.param('he said "copied" here', '"copied"', id='straight quotes'),
+        pytest.param('set `id="` first, then "copied" here', '"copied"', id='a mark inside code quoting nothing'),
+        pytest.param(
+            'he said \N{LEFT CORNER BRACKET}ＯＫ\N{RIGHT CORNER BRACKET}ＮＯＷ',
+            '\N{LEFT CORNER BRACKET}ＯＫ\N{RIGHT CORNER BRACKET}',
+            id='corner brackets with letters around them',
+        ),
+    ],
+)
+def test_a_quotation_runs_from_its_mark_to_the_mark_that_closes_its_pair(text: str, quoted: str) -> None:
+    assert [text[start:end] for start, end in quotation_spans(text)] == [quoted]
+
+
+def test_lines_join_with_no_space_between_wide_characters() -> None:
+    wide = '\N{FULLWIDTH LATIN CAPITAL LETTER W}'
+    assert join_lines((f'{wide}\N{FULLWIDTH COMMA}', wide)) == f'{wide}\N{FULLWIDTH COMMA}{wide}'
+    assert join_lines(('read the', 'file')) == 'read the file'
+
+
+def test_an_opening_without_spaces_is_cut_to_the_width_of_eight_words() -> None:
+    assert text_width(opening_words('\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 70)) <= 48
+    assert opening_words('one two three four five six seven eight nine') == 'one two three four five six seven eight'

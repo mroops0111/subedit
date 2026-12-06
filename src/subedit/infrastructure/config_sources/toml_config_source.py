@@ -4,12 +4,9 @@ import pathlib
 import tomllib
 import typing
 
-import langcodes
-import regex
-
 from ...domain.models.diagnostic import RuleMetadata
 from ...domain.models.file_type import FileType
-from ...domain.models.prose_language import ProseLanguage, script_letters
+from ...domain.models.prose_language import ProseLanguage
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
@@ -154,10 +151,8 @@ class TomlConfigSource:
                     f'surfaces.{surface}: is not a surface subedit reads, it reads {", ".join(known_surfaces)}'
                 )
         self._check_rules('rules', config_file.rules)
-        _check_prose_language('subedit', config_file.subedit.prose_language)
         for surface, section in config_file.surface_tables.items():
             self._check_rules(f'surfaces.{surface}.rules', section.rules)
-            _check_prose_language(f'surfaces.{surface}', section.prose_language)
 
     # A rule subedit does not define belongs to a delegated tool, whose options it cannot know.
     # A delegated tool names its rules Style.Rule, as Vale and AutoCorrect do,
@@ -174,6 +169,9 @@ class TomlConfigSource:
             declared = {option.name: option for option in metadata.options}
             for name, value in rule_entry.options.items():
                 option = declared.get(name)
+                renamed = next((option for option in declared.values() if name in option.former_names), None)
+                if renamed is not None:
+                    raise ConfigError(f'{table}.{rule_id}.{name}: was renamed {renamed.name}, so write it as that')
                 if option is None:
                     takes = f'it takes {", ".join(declared)}' if declared else 'it takes none'
                     raise ConfigError(f'{table}.{rule_id}.{name}: is not an option of {rule_id}, {takes}')
@@ -204,9 +202,9 @@ class TomlConfigSource:
         return next((file_type for file_type in self._file_types if file_type.matches(pathlib.Path(path))), None)
 
     def _to_rule_set(self, config_file: ConfigFile, path: str) -> RuleSet:
-        project_language = config_file.subedit.prose_language
+        project = config_file.subedit
         project_rules = self._rule_set(
-            config_file, config_file.rules, self._width(config_file, path), prose_language=project_language
+            config_file, config_file.rules, self._width(config_file, path), prose_language=project.prose_language
         )
         by_language: dict[str, RuleSet] = {}
         for file_type in self._file_types:
@@ -222,7 +220,7 @@ class TomlConfigSource:
                         rules,
                         width,
                         reads_embedded=bool(section.code_blocks),
-                        prose_language=section.prose_language or project_language,
+                        prose_language=section.over(project).prose_language,
                     )
         return dataclasses.replace(project_rules, by_language=by_language)
 
@@ -233,7 +231,7 @@ class TomlConfigSource:
         line_width: int,
         *,
         reads_embedded: bool = False,
-        prose_language: str | None = None,
+        prose_language: ProseLanguage | None = None,
     ) -> RuleSet:
         enabled_ids = set(self._available_rule_ids)
         disabled_external_ids: set[str] = set()
@@ -259,28 +257,8 @@ class TomlConfigSource:
             disabled_external_ids=frozenset(disabled_external_ids),
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
-            prose_language=_prose_language(prose_language) if prose_language else None,
+            prose_language=prose_language,
         )
-
-
-def _check_prose_language(table: str, tag: str | None) -> None:
-    if tag is None:
-        return
-    if not langcodes.tag_is_valid(tag):
-        raise ConfigError(f'{table}.prose-language: {tag!r} is not a BCP 47 language tag, such as en, ja, or pt-BR')
-    try:
-        script_letters(_script(tag))
-    except regex.error:
-        raise ConfigError(f'{table}.prose-language: {tag!r} names no script that Unicode defines') from None
-
-
-def _prose_language(tag: str) -> ProseLanguage:
-    return ProseLanguage(tag, _script(tag))
-
-
-# A tag that names no script, such as en, is written in the one CLDR finds most likely, such as Latn.
-def _script(tag: str) -> str:
-    return langcodes.Language.get(tag).maximize().script or ''
 
 
 def _stamp(path: pathlib.Path) -> _FileStamp:

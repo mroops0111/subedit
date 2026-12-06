@@ -18,6 +18,8 @@ class RuleOption(abc.ABC, typing.Generic[OptionT]):
 
     name: str
     default: OptionT
+    # The names it went by before, which a config still written with one is told to move from.
+    former_names: tuple[str, ...] = dataclasses.field(default=(), kw_only=True)
 
     @abc.abstractmethod
     def accepts(self, value: object) -> bool:

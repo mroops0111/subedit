@@ -4,7 +4,7 @@ import typing
 
 from .line_layout import LineLayout, PrefixedLine
 from .position import SourceRange
-from .prose import LIST_MARKER, Prose, ProseMarkup, text_width
+from .prose import LIST_MARKER, Prose, ProseMarkup, join_lines, text_width
 from .prose_unit import ProseLine, ProseUnit
 from .reflow import (
     BreakPolicy,
@@ -173,7 +173,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 out.extend(paragraph)
                 continue
             lines = tuple(line.strip() for line in paragraph if line.strip())
-            sentences = Prose(' '.join(lines)).sentences(policy.abbreviations)
+            sentences = Prose(join_lines(lines)).sentences(policy.abbreviations)
             shared_until = 0
             for sentence_index, sentence in enumerate(sentences):
                 if sentence.offset < shared_until:
@@ -222,9 +222,14 @@ class LaidOutProse(ProseUnit, abc.ABC):
                     paragraphs.append((tuple(current_lines), segment.is_literal, follows_blank))
                     current_lines = []
                 follows_blank = True
-            if current_lines:
+            if not current_lines:
+                continue
+            # Lines laid out by hand that run on with no blank between them, such as a list under a tree, stay as one.
+            if paragraphs and segment.is_literal and paragraphs[-1][1] and not follows_blank:
+                paragraphs[-1] = (paragraphs[-1][0] + tuple(current_lines), True, paragraphs[-1][2])
+            else:
                 paragraphs.append((tuple(current_lines), segment.is_literal, follows_blank))
-                follows_blank = False
+            follows_blank = False
         return tuple(paragraphs)
 
     def closing(self) -> str:

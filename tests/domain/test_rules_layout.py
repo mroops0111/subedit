@@ -261,3 +261,15 @@ def test_a_paragraph_moved_onto_a_blank_line_keeps_its_space() -> None:
     assert fixed(source, width=60) == (
         'def f():\n    # the first paragraph runs on past one line.\n    #\n    # the second one.\n    pass\n'
     )
+
+
+def test_a_full_width_comma_ends_a_clause_and_its_lines_join_with_no_space() -> None:
+    wide = '\N{FULLWIDTH LATIN CAPITAL LETTER W}'
+    first, second = wide * 20 + '\N{FULLWIDTH COMMA}', wide * 20 + '\N{FULLWIDTH FULL STOP}'
+
+    assert (
+        fixed(f'def f():\n    # {first}{second}\n    pass\n') == f'def f():\n    # {first}\n    # {second}\n    pass\n'
+    )
+    assert fixed(f'def f():\n    # {first}\n    # {second}\n    pass\n', width=120) == (
+        f'def f():\n    # {first}{second}\n    pass\n'
+    )

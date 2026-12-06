@@ -4,7 +4,7 @@ import pytest
 from factories import document, found, lint, markdown, rule_set
 
 from subedit.domain import Document, RuleSettings, Severity
-from subedit.domain.models.prose_language import ProseLanguage
+from subedit.domain.models.prose_language import ProseLanguage, word_count
 from subedit.infrastructure import LANGUAGE_RULES
 
 
@@ -42,6 +42,11 @@ def test_english_is_foreign_to_a_language_written_in_another_script(source: str,
         pytest.param('`docker compose up --build --remove-orphans`\n', id='a code span'),
         pytest.param('(Save the file as Unicode (UTF-8) encoded. It keeps every character.)\n', id='a parenthetical'),
         pytest.param('"Copied from the upstream README as written."\n', id='a quotation'),
+        pytest.param(
+            '\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}Copied from the upstream README as written.'
+            '\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}\n',
+            id='a quotation in guillemets',
+        ),
     ],
 )
 def test_text_that_holds_no_prose_of_its_own_is_never_foreign(source: str) -> None:
@@ -57,6 +62,11 @@ def test_a_language_in_the_same_script_is_not_told_apart() -> None:
     [
         pytest.param('使用 Docker Compose 與 Kubernetes Helm chart 部署服務。\n', [], id='terms in a sentence'),
         pytest.param('禁止提交：API key、credentials、tokens\n', [], id='terms set apart by commas'),
+        pytest.param(
+            '請先執行run the database migration指令。\n',
+            ['foreign-language-sentence'],
+            id='a phrase set with no spaces',
+        ),
         pytest.param('Web app、Admin Console、Android app。\n', [], id='terms set apart by ideographic commas alone'),
         pytest.param(
             '說明：Available for every business plan and above.\n',
@@ -100,3 +110,43 @@ def test_nothing_is_checked_where_the_project_declares_no_language() -> None:
 
 def test_comments_are_judged_by_the_language_too() -> None:
     assert ids(document('# This comment was never translated.\nx = 1\n'), RUSSIAN) == ['foreign-language-sentence']
+
+
+def test_a_list_item_in_a_comment_is_judged_as_a_paragraph_is() -> None:
+    source = document('# - This list item was copied from the upstream README.\nx = 1\n')
+    assert ids(source, RUSSIAN) == ['foreign-language-sentence']
+
+
+def test_a_project_may_raise_the_units_a_wholly_foreign_sentence_holds() -> None:
+    settings = {'foreign-language-sentence': RuleSettings(options={'min-wholly-foreign-units': 3})}
+
+    assert ids(markdown('## Docker Compose\n'), JAPANESE) == ['foreign-language-sentence']
+    assert ids(markdown('## Docker Compose\n'), JAPANESE, **settings) == []
+
+
+@pytest.mark.parametrize(
+    ('tag', 'script'),
+    [
+        pytest.param('en', 'Latn', id='a language CLDR writes in one script'),
+        pytest.param('zh-Hant', 'Hant', id='a tag that names its script'),
+        pytest.param('ur-Aran', 'Arab', id='a variant script giving way to its language script'),
+    ],
+)
+def test_a_tag_names_the_script_its_language_is_written_in(tag: str, script: str) -> None:
+    assert ProseLanguage.from_tag(tag) == ProseLanguage(tag, script)
+
+
+def test_a_language_holds_only_a_script_unicode_defines() -> None:
+    with pytest.raises(ValueError, match='a script Unicode does not define'):
+        ProseLanguage('en', 'Qaaa')
+
+
+@pytest.mark.parametrize(
+    ('text', 'words'),
+    [
+        pytest.param('a parser and `lint()`', 4, id='words parted by spaces'),
+        pytest.param('\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 6, 3, id='characters of text set without spaces'),
+    ],
+)
+def test_a_text_runs_to_the_words_its_units_weigh_as(text: str, words: int) -> None:
+    assert word_count(text) == words

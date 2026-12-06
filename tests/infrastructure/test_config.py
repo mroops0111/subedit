@@ -129,6 +129,11 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
             'holds none of the words',
             id='replacement that is replaced again',
         ),
+        pytest.param(
+            '[rules]\nline-too-short = { min-line-characters = 30 }\n',
+            'min-line-characters: was renamed min-line-width',
+            id='renamed option',
+        ),
         pytest.param('[rules\n', "Expected ']'", id='broken toml'),
     ],
 )
@@ -289,7 +294,10 @@ def test_a_surface_declares_its_own_prose_language_over_the_projects(project: Pr
     ('tag', 'message'),
     [
         pytest.param('english', "'english' is not a BCP 47 language tag", id='a name'),
-        pytest.param('en-Qaaa', "'en-Qaaa' names no script that Unicode defines", id='a private script'),
+        pytest.param('und', "'und' names no language", id='an undetermined language'),
+        pytest.param(
+            'tlh', "'tlh' names no script Unicode defines, so name one, as in tlh-Latn", id='an unknown script'
+        ),
     ],
 )
 def test_a_prose_language_subedit_cannot_read_is_an_error(project: Project, tag: str, message: str) -> None:

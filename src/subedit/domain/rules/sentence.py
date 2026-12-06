@@ -3,13 +3,13 @@ import typing
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
 from ..models.laid_out_prose import LaidOutProse
 from ..models.measurement import Measurement
-from ..models.prose import Prose, text_width
+from ..models.prose import opening_words, text_width
 from ..models.reflow import BreakPolicy, reflow_sentence, serial_item_words
 from ..models.rule_option import CountOption, CountRole
 from ..ports.rule import MeasuredRule, Rule, RuleContext
 
 
-_MIN_LINE_WIDTH = CountOption('min-line-width', 24, CountRole.MINIMUM)
+_MIN_LINE_WIDTH = CountOption('min-line-width', 24, CountRole.MINIMUM, former_names=('min-line-characters',))
 # A piece this short between two commas may be a list item.
 _MAX_ITEM_WORDS = CountOption('max-item-words', 3, CountRole.THRESHOLD)
 _BRACKET_NOTE = 'A comma inside brackets or a code span separates items, so it is no place to break. '
@@ -141,7 +141,7 @@ class MidListBreakRule(MeasuredRule[LaidOutProse]):
                     'This sentence seems to break between the items of a list, leaving them on two lines. '
                     'If the comma does part list items, move the list to the end of the sentence, '
                     'or split it into two sentences. If it parts an aside or a clause, leave it. '
-                    f'The sentence opens with "{" ".join(sentence.split()[:8])}".'
+                    f'The sentence opens with "{opening_words(sentence)}".'
                 ),
                 fix=Fix.rewrite(),
             )
@@ -172,12 +172,7 @@ def _shortest_lines(unit: LaidOutProse, context: RuleContext) -> typing.Iterator
 
 
 def _prose_sentences(unit: LaidOutProse, context: RuleContext) -> tuple[str, ...]:
-    return tuple(
-        sentence.text
-        for segment in unit.prose().segments()
-        if not segment.is_literal
-        for sentence in Prose(segment.text, unit.markup).sentences(context.rule_set.abbreviations)
-    )
+    return tuple(sentence.text for sentence in unit.prose().segment_sentences(context.rule_set.abbreviations))
 
 
 def _budgeted_sentences(unit: LaidOutProse, context: RuleContext) -> tuple[tuple[str, int], ...]:

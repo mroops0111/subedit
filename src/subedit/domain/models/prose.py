@@ -1,5 +1,7 @@
 import dataclasses
+import enum
 import functools
+import itertools
 import re
 import typing
 import unicodedata
@@ -14,9 +16,6 @@ LIST_MARKER = re.compile(r'(?:[0-9]+[.)]|[-*+]|[a-zA-Z][.)])\s+')
 
 # Any character Unicode marks as ending a sentence, such as a period, a full-width stop, or a danda.
 _SENTENCE_END = regex.compile(r'\p{Sentence_Terminal}')
-# An ASCII terminal ends a sentence only before a space,
-# while a script set without spaces puts none after its own, so one of those ends a sentence wherever it falls.
-_ASCII_TERMINALS = frozenset('.!?')
 # How far past a period an abbreviation looks for the word after it, so splitting never copies the rest of the text.
 _LOOKAHEAD = 33
 # A colon ends a lead-in as a period ends a sentence, so the line after either opens something new.
@@ -26,9 +25,8 @@ _TRAILING_WORD = re.compile(r'([A-Za-z][A-Za-z.]*)$')
 _URL = re.compile(r'\b(?:https?://|www\.)\S+')
 # A span opened by two backticks, as reStructuredText writes code, closes on two.
 _CODE_RUN = re.compile(r'(`+).+?\1')
-# A quotation keeps a terminal of a script set without spaces,
-# so one quoted inside a sentence ends no sentence around it.
-_QUOTATION = regex.compile(r'"[^"]*"|\p{Pi}[^\p{Pf}]*\p{Pf}')
+# A character Unicode marks as a quotation mark, such as " or «, or a corner bracket.
+_QUOTATION_MARK = regex.compile(r'\p{Quotation_Mark}')
 
 # A rule reading prose steps over code, a URL, an image's alt text, a link target or reference label,
 # an autolink, a heading's attribute block such as {#overview}, and quoted words.
@@ -43,12 +41,12 @@ _PROTECTED = re.compile(
             r'(?<=\])\[[^\]]*\]',
             r'\{#[^}]*\}',
             r'<[^>\s]+>',
-            r'"[^"]*"',
-            '“[^”]*”',
-            '「[^」]*」',
         )
     )
 )
+
+# A quotation mark found where no markup starts may open a quotation.
+_PROTECTED_OR_QUOTATION_MARK = regex.compile(f'{_PROTECTED.pattern}|(?P<quotation_mark>{_QUOTATION_MARK.pattern})')
 
 _FENCE = re.compile(r'^\s*(```|~~~)')
 _LITERAL_DELIMITER = '\\b'
@@ -69,16 +67,41 @@ class Sentence:
         return self.offset + len(self.text)
 
 
+class SegmentKind(enum.Enum):
+    """What a run of lines holds, which tells reflow whether it may lay the lines out again."""
+
+    PROSE = 'prose'
+    # A list's items are prose, laid out by hand, so reflow leaves them as written.
+    LIST = 'list'
+    # Code, a tag section, or lines set apart by hand, such as a tree diagram.
+    LITERAL = 'literal'
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Segment:
-    """A run of lines that are either all prose or all literal, such as a code block, a list, or a tag section."""
+    """A run of lines of one kind, such as a paragraph, a list, a code block, or a tag section."""
 
     lines: tuple[str, ...]
-    is_literal: bool
+    kind: SegmentKind
+
+    @property
+    def is_literal(self) -> bool:
+        """Whether reflow leaves the lines as written."""
+        return self.kind is not SegmentKind.PROSE
 
     @property
     def text(self) -> str:
         return '\n'.join(self.lines)
+
+    def items(self) -> tuple[str, ...]:
+        """The text of each list item, without its marker, its lines joined as they render."""
+        items: list[list[str]] = []
+        for line in self.lines:
+            marker = LIST_MARKER.match(line.lstrip())
+            if marker or not items:
+                items.append([])
+            items[-1].append(line.lstrip()[marker.end() :] if marker else line.strip())
+        return tuple(join_lines(item) for item in items)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -120,43 +143,43 @@ class Prose:
     def segments(self) -> tuple[Segment, ...]:
         segments: list[Segment] = []
         current_lines: list[str] = []
-        segment_is_literal = False
+        segment_kind = SegmentKind.PROSE
         inside_fence = False
         inside_literal_marker = False
         inside_list = False
         inside_tags = False
         inside_code = False
 
-        def flush(next_is_literal: bool) -> None:
-            nonlocal current_lines, segment_is_literal
-            if current_lines and next_is_literal != segment_is_literal:
-                segments.append(Segment(tuple(current_lines), segment_is_literal))
+        def flush(next_kind: SegmentKind) -> None:
+            nonlocal current_lines, segment_kind
+            if current_lines and next_kind is not segment_kind:
+                segments.append(Segment(tuple(current_lines), segment_kind))
                 current_lines = []
-            segment_is_literal = next_is_literal
+            segment_kind = next_kind
 
         lines = self.physical_lines
         for previous_line, line in zip(('', *lines), lines, strict=False):
             stripped_line = line.strip()
             inside_tags = inside_tags or self.markup.opens_tag_section(line)
             if inside_tags:
-                flush(next_is_literal=True)
+                flush(SegmentKind.LITERAL)
                 current_lines.append(line)
                 continue
             if _FENCE.match(line):
                 inside_fence = not inside_fence
-                flush(next_is_literal=True)
+                flush(SegmentKind.LITERAL)
                 current_lines.append(line)
                 continue
             if stripped_line.startswith(_LITERAL_DELIMITER):
                 inside_literal_marker = stripped_line == _LITERAL_DELIMITER
-                flush(next_is_literal=True)
+                flush(SegmentKind.LITERAL)
                 current_lines.append(line)
                 continue
             if not stripped_line:
                 inside_literal_marker = False
                 inside_list = False
                 inside_code = False
-                flush(next_is_literal=inside_fence)
+                flush(SegmentKind.LITERAL if inside_fence else SegmentKind.PROSE)
                 current_lines.append(line)
                 continue
             if self._is_list_item(line):
@@ -165,17 +188,16 @@ class Prose:
                 inside_list = False
             # The indented body under an opening brace read as code is code too.
             inside_code = self.markup.is_code(line) or (inside_code and line[:1].isspace())
-            flush(
-                next_is_literal=inside_fence
-                or inside_literal_marker
-                or inside_list
-                or self._is_indented(line)
-                or inside_code
-            )
+            if inside_fence or inside_literal_marker or inside_code:
+                flush(SegmentKind.LITERAL)
+            elif inside_list:
+                flush(SegmentKind.LIST)
+            else:
+                flush(SegmentKind.LITERAL if self._is_indented(line) else SegmentKind.PROSE)
             current_lines.append(line)
 
         if current_lines:
-            segments.append(Segment(tuple(current_lines), segment_is_literal))
+            segments.append(Segment(tuple(current_lines), segment_kind))
         return tuple(segments)
 
     def code_line_indexes(self) -> frozenset[int]:
@@ -213,7 +235,7 @@ class Prose:
 
     @property
     def flattened(self) -> str:
-        return ' '.join(
+        return join_lines(
             line.strip()
             for segment in self.segments()
             if not segment.is_literal
@@ -221,13 +243,28 @@ class Prose:
             if line.strip()
         )
 
+    def segment_sentences(
+        self, abbreviations: frozenset[str] = frozenset(), *, list_items: bool = False
+    ) -> tuple[Sentence, ...]:
+        """The sentences of each prose segment, read apart, and of each list item too where list_items is set.
+
+        Each sentence's offset addresses the segment or item it comes from.
+        """
+        texts: list[str] = []
+        for segment in self.segments():
+            if segment.kind is SegmentKind.PROSE:
+                texts.append(segment.text)
+            elif list_items and segment.kind is SegmentKind.LIST:
+                texts.extend(segment.items())
+        return tuple(sentence for text in texts for sentence in Prose(text, self.markup).sentences(abbreviations))
+
     def sentences(self, abbreviations: frozenset[str] = frozenset()) -> tuple[Sentence, ...]:
         """The sentences of the prose, where abbreviations holds the project's own, each written with its period."""
         text = self.flattened
         if not text:
             return ()
         sheltered = self._sheltered_spans(text)
-        quoted = tuple((quotation.start(), quotation.end()) for quotation in _QUOTATION.finditer(text))
+        quoted = quotation_spans(text)
         found_sentences: list[Sentence] = []
         start = 0
         for sentence_end in _SENTENCE_END.finditer(text):
@@ -236,7 +273,8 @@ class Prose:
                 end += 1
             if is_protected(sentence_end.start(), sheltered):
                 continue
-            if sentence_end.group() not in _ASCII_TERMINALS and is_protected(sentence_end.start(), quoted):
+            # A quotation keeps a full-width terminal, so one quoted inside a sentence ends no sentence around it.
+            if is_wide(sentence_end.group()) and is_protected(sentence_end.start(), quoted):
                 continue
             if not self._terminates_a_sentence(text, sentence_end.start(), abbreviations):
                 continue
@@ -255,13 +293,15 @@ class Prose:
         return tuple(spans)
 
     def _terminates_a_sentence(self, text: str, offset: int, abbreviations: frozenset[str]) -> bool:
-        # A terminal standing apart, as a mark named in a sentence, ends none.
-        if text[offset] not in _ASCII_TERMINALS:
+        # A terminal between digits, as in 3.12 or its full-width form, marks a decimal.
+        if offset + 1 < len(text) and text[offset + 1].isdigit():
+            return False
+        # A full-width terminal takes no space after it, so one closing a word ends a sentence wherever it falls,
+        # while one standing apart, as a mark named in a sentence, ends none.
+        if is_wide(text[offset]):
             return offset > 0 and not text[offset - 1].isspace()
         if text[offset] != '.':
             return self._followed_by_break(text, offset)
-        if offset + 1 < len(text) and text[offset + 1].isdigit():
-            return False
         trailing_word = _TRAILING_WORD.search(text[:offset])
         # The s of a possessive is no initial, so a sentence closing on a word like API's still ends there.
         if trailing_word and text[: trailing_word.start()].endswith(_APOSTROPHES):
@@ -316,7 +356,15 @@ def enclosed_spans(sentence: str) -> tuple[tuple[int, int], ...]:
 
 def protected_spans(text: str) -> tuple[tuple[int, int], ...]:
     """The offsets of what a rule reading prose steps over, such as code, a URL, a link target, or a quotation."""
-    return tuple((match.start(), match.end()) for match in _PROTECTED.finditer(text))
+    return tuple(span for span, _ in _protected_scan(text))
+
+
+def quotation_spans(text: str) -> tuple[tuple[int, int], ...]:
+    """The offsets each quotation covers, from its opening quotation mark to the closing one of its pair.
+
+    A closing mark between two letters is an apostrophe, as one in a word is, so it closes nothing.
+    """
+    return tuple(span for span, is_quotation in _protected_scan(text) if is_quotation)
 
 
 def is_protected(offset: int, spans: tuple[tuple[int, int], ...]) -> bool:
@@ -327,6 +375,43 @@ def is_protected(offset: int, spans: tuple[tuple[int, int], ...]) -> bool:
 def is_wide(character: str) -> bool:
     """Whether a character is set full width, as Chinese, Japanese, and Korean text and its punctuation are."""
     return bool(character) and unicodedata.east_asian_width(character) in {'W', 'F'}
+
+
+def line_joiner(before: str, after: str) -> str:
+    """What a line break between two characters renders as.
+
+    It renders as nothing inside text set without spaces, such as Chinese or Japanese,
+    and beside full-width punctuation, and as a space anywhere else.
+    """
+    if is_wide(before) and is_wide(after):
+        return ''
+    if _is_wide_punctuation(before) or _is_wide_punctuation(after):
+        return ''
+    return ' '
+
+
+def join_lines(lines: typing.Iterable[str]) -> str:
+    """Stripped lines joined into the one line they render as."""
+    joined = ''
+    for line in lines:
+        joined += line_joiner(joined[-1:], line[:1]) + line if joined else line
+    return joined
+
+
+def line_starts(lines: typing.Sequence[str]) -> tuple[int, ...]:
+    """Where each line starts in the text join_lines makes of them."""
+    starts = [0]
+    for previous, line in itertools.pairwise(lines):
+        starts.append(starts[-1] + len(previous) + len(line_joiner(previous[-1:], line[:1])))
+    return tuple(starts[: len(lines)])
+
+
+def opening_words(text: str) -> str:
+    """The first eight words of a text, cut to forty-eight columns where a script sets no spaces between words."""
+    excerpt = ' '.join(text.split()[:8])
+    while text_width(excerpt) > 48:
+        excerpt = excerpt[:-1]
+    return excerpt
 
 
 def text_width(text: str) -> int:
@@ -354,12 +439,73 @@ def _word_pattern(word: str) -> str:
 
 # Unicode names an opening bracket of any script or width as the left or opening one of its pair,
 # so the closing one, such as ) for ( or 」 for 「, is the bracket of the same name on the right.
-@functools.cache
 def _closing_bracket(character: str) -> str:
-    if unicodedata.category(character) != 'Ps':
+    return _partner(character) if unicodedata.category(character) == 'Ps' else ''
+
+
+@functools.cache
+def _closing_quotation_mark(character: str) -> str:
+    if not _QUOTATION_MARK.match(character):
         return ''
-    name = unicodedata.name(character, '').replace('LEFT', 'RIGHT').replace('OPENING', 'CLOSING')
+    # A mark that opens and closes alike, such as ", pairs with itself, and one that also writes an apostrophe, never.
+    if unicodedata.category(character) == 'Po':
+        return '' if 'APOSTROPHE' in unicodedata.name(character, '') else character
+    return _partner(character) if unicodedata.category(character) in {'Ps', 'Pi'} else ''
+
+
+# A mark of a pair is named for its side, so its partner is the mark of the same name on the other side.
+# A mark whose name holds no side, such as the low quotation mark „, names no partner, so it pairs with none.
+@functools.cache
+def _partner(character: str) -> str:
+    name = unicodedata.name(character, '')
+    partner_name = name.replace('LEFT', 'RIGHT').replace('OPENING', 'CLOSING')
+    if partner_name == name:
+        return ''
     try:
-        return unicodedata.lookup(name)
+        return unicodedata.lookup(partner_name)
     except KeyError:
         return ''
+
+
+# Markup and quotations are found as one scan, so whichever starts first holds the text,
+# as a code span holding a quotation mark, or a quotation holding a URL, does.
+def _protected_scan(text: str) -> tuple[tuple[tuple[int, int], bool], ...]:
+    found: list[tuple[tuple[int, int], bool]] = []
+    offset = 0
+    while match := _PROTECTED_OR_QUOTATION_MARK.search(text, offset):
+        if match.lastgroup != 'quotation_mark':
+            found.append(((match.start(), match.end()), False))
+            offset = match.end()
+            continue
+        end = _closing_offset(text, match.start())
+        if end is None:
+            offset = match.start() + 1
+            continue
+        found.append(((match.start(), end + 1), True))
+        offset = end + 1
+    return tuple(found)
+
+
+def _closing_offset(text: str, opening: int) -> int | None:
+    closing = _closing_quotation_mark(text[opening])
+    if not closing:
+        return None
+    index = text.find(closing, opening + 1)
+    while index != -1 and _writes_an_apostrophe(text, index):
+        index = text.find(closing, index + 1)
+    return None if index == -1 else index
+
+
+# A narrow closing mark between two letters writes an apostrophe, as in a contraction,
+# while a full-width one, such as a corner bracket, closes its quotation even with letters around it.
+def _writes_an_apostrophe(text: str, offset: int) -> bool:
+    return (
+        not is_wide(text[offset])
+        and 0 < offset < len(text) - 1
+        and text[offset - 1].isalpha()
+        and text[offset + 1].isalpha()
+    )
+
+
+def _is_wide_punctuation(character: str) -> bool:
+    return is_wide(character) and unicodedata.category(character).startswith('P')

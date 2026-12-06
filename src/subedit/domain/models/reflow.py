@@ -1,8 +1,9 @@
 import dataclasses
-import itertools
-import re
+import functools
+import unicodedata
 
-from .prose import Sentence, enclosed_spans, text_width
+from .prose import Sentence, enclosed_spans, is_wide, join_lines, line_starts, text_width
+from .prose_language import word_count
 from .word_classes import (
     APPOSITION_MARKERS,
     ARTICLES,
@@ -69,10 +70,10 @@ def break_cost(lines: tuple[str, ...], item_words: int) -> int:
 
     A break away from any comma splits a clause rather than a list, which other rules report.
     """
-    sentence = ' '.join(lines)
+    sentence = join_lines(lines)
     pieces = _comma_pieces(sentence)
-    piece_at = {offset: index + 1 for index, offset in enumerate(_comma_breaks(sentence))}
-    line_ends = (end - 1 for end in itertools.accumulate(len(line) + 1 for line in lines[:-1]))
+    piece_at = {offset: index + 1 for index, offset in enumerate(comma_breaks(sentence))}
+    line_ends = _line_ends(lines)
     return sum(
         _splits_a_list(pieces, piece_at[end], item_words)
         for end in line_ends
@@ -86,21 +87,18 @@ def line_shared_by(lines: tuple[str, ...], sentences: tuple[Sentence, ...]) -> s
     A line filled with several short sentences, each whole, reads as well as one sentence a line,
     so it stays while it fits.
     """
-    start = 0
-    for line in lines:
+    for start, line in zip(line_starts(lines), lines, strict=True):
         if start == sentences[0].offset:
             end = start + len(line)
             ending_here = [sentence for sentence in sentences[1:] if sentence.end == end]
             return line if ending_here and sentences[0].end < end else None
-        start += len(line) + 1
     return None
 
 
 def occupied_lines(lines: tuple[str, ...], sentence: Sentence) -> tuple[str, ...] | None:
     """The lines a sentence already occupies, when it has them to itself."""
     covering: list[str] = []
-    start = 0
-    for line in lines:
+    for start, line in zip(line_starts(lines), lines, strict=True):
         end = start + len(line)
         if start < sentence.end and end > sentence.offset:
             if not covering and start != sentence.offset:
@@ -110,7 +108,6 @@ def occupied_lines(lines: tuple[str, ...], sentence: Sentence) -> tuple[str, ...
                 return tuple(covering)
             if end > sentence.end:
                 return None
-        start = end + 1
     return None
 
 
@@ -135,9 +132,8 @@ def is_legal(lines: tuple[str, ...], budgets: tuple[int, int], stub_floor: int) 
         return True
     if strands_stub(lines, stub_floor):
         return False
-    breaks = set(_comma_breaks(' '.join(lines)))
-    line_ends = itertools.accumulate(len(line) + 1 for line in lines[:-1])
-    return all(line_end - 1 in breaks for line_end in line_ends)
+    breaks = set(comma_breaks(join_lines(lines)))
+    return all(line_end in breaks for line_end in _line_ends(lines))
 
 
 def strands_stub(lines: tuple[str, ...], stub_floor: int) -> bool:
@@ -145,10 +141,27 @@ def strands_stub(lines: tuple[str, ...], stub_floor: int) -> bool:
     return len(lines) > 1 and min(map(text_width, lines)) < stub_floor
 
 
+def comma_breaks(sentence: str) -> tuple[int, ...]:
+    """Offsets just past each comma that ends a clause, which are the only places a sentence may break.
+
+    A comma is any character Unicode names one, in any script or width, such as the comma or the ideographic comma.
+    One takes a space after it, unless it is full width, as a comma in text set without spaces is.
+    A comma inside brackets or a code span separates items of one phrase, so a break there splits the phrase.
+    """
+    enclosed = enclosed_spans(sentence)
+    return tuple(
+        offset + 1
+        for offset, character in enumerate(sentence[:-1])
+        if _is_comma(character)
+        and (is_wide(character) or sentence[offset + 1].isspace())
+        and not any(start < offset < end for start, end in enclosed)
+    )
+
+
 def _comma_pieces(sentence: str) -> tuple[str, ...]:
     pieces: list[str] = []
     start = 0
-    for offset in _comma_breaks(sentence):
+    for offset in comma_breaks(sentence):
         pieces.append(sentence[start:offset].strip())
         start = offset
     tail = sentence[start:].strip()
@@ -157,24 +170,11 @@ def _comma_pieces(sentence: str) -> tuple[str, ...]:
     return tuple(pieces) if pieces else (sentence,)
 
 
-def _comma_breaks(sentence: str) -> tuple[int, ...]:
-    """Offsets just past each comma that ends a clause, which are the only places a sentence may break.
-
-    A comma inside brackets or a code span separates items of one phrase, so a break there splits the phrase.
-    """
-    enclosed = enclosed_spans(sentence)
-    return tuple(
-        comma.start() + 1
-        for comma in re.finditer(r',\s+', sentence)
-        if not any(start < comma.start() < end for start, end in enclosed)
-    )
-
-
 def _pack(pieces: tuple[str, ...], width: int) -> tuple[str, ...]:
     lines: list[str] = []
     current_line = ''
     for piece in pieces:
-        candidate = f'{current_line} {piece}'.strip() if current_line else piece
+        candidate = join_lines((current_line, piece)) if current_line else piece
         if current_line and text_width(candidate) > width:
             lines.append(current_line)
             current_line = piece
@@ -196,7 +196,7 @@ def _best_layout(
     for start in reversed(range(count)):
         line_width = opening_width if start == 0 else width
         for stop in range(start + 1, count + 1):
-            line = ' '.join(pieces[start:stop])
+            line = join_lines(pieces[start:stop])
             if text_width(line) > line_width:
                 break
             rest = best[stop]
@@ -235,7 +235,7 @@ def serial_item_words(sentence: str) -> tuple[int, ...]:
             if _may_read_as_item(pieces, item)
         }
     )
-    return tuple(len(pieces[item].split()) for item in items)
+    return tuple(word_count(pieces[item]) for item in items)
 
 
 def _splits_a_list(pieces: tuple[str, ...], index: int, item_words: int) -> bool:
@@ -309,7 +309,7 @@ def _is_appositive(piece: str, following: list[str]) -> bool:
 
 
 def _is_short(piece: str, item_words: int) -> bool:
-    return len(piece.split()) <= item_words
+    return word_count(piece) <= item_words
 
 
 def _opens_a_clause(piece: str) -> bool:
@@ -334,3 +334,13 @@ def _breaks_at_a_colon(lines: tuple[str, ...]) -> bool:
 def _fits(lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
     first_budget, body_budget = budgets
     return all(text_width(line) <= (first_budget if index == 0 else body_budget) for index, line in enumerate(lines))
+
+
+# Where each line but the last ends in the text join_lines makes of the lines.
+def _line_ends(lines: tuple[str, ...]) -> tuple[int, ...]:
+    return tuple(start + len(line) for start, line in zip(line_starts(lines), lines[:-1], strict=False))
+
+
+@functools.cache
+def _is_comma(character: str) -> bool:
+    return unicodedata.category(character) == 'Po' and unicodedata.name(character, '').endswith('COMMA')
