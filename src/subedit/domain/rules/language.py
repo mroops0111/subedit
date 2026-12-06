@@ -139,4 +139,7 @@ def _counted_sentences(
 def _judged_text(sentence: str) -> str:
     spans = protected_spans(sentence)
     unprotected = ''.join(' ' if is_protected(offset, spans) else text for offset, text in enumerate(sentence))
-    return _PARENTHETICAL.sub(' ', unprotected)
+    # Each pass takes out the innermost parentheticals, so one holding another, as (UTF-8) does, goes whole.
+    while (stripped := _PARENTHETICAL.sub(' ', unprotected)) != unprotected:
+        unprotected = stripped
+    return unprotected

@@ -20,7 +20,7 @@ def texts(prose: Prose) -> list[str]:
 
 @pytest.mark.parametrize(
     ('text', 'expected'),
-    [('plain', 5), ('中文', 4), ('Read 設定檔。', 13), ('ＷＩＤＥ', 8)],  # noqa: RUF001
+    [('plain', 5), ('中文', 4), ('Read 設定檔。', 13), ('ＷＩＤＥ', 8)],
 )
 def test_a_wide_character_fills_two_columns(text: str, expected: int) -> None:
     assert text_width(text) == expected
@@ -51,6 +51,11 @@ def test_a_single_sentence_stays_whole() -> None:
 def test_sentences_split_on_terminators() -> None:
     prose = Prose('first one. second one! third one? fourth')
     assert texts(prose) == ['first one.', 'second one!', 'third one?', 'fourth']
+
+
+def test_a_full_width_terminator_ends_a_sentence_with_no_space_after_it() -> None:
+    prose = Prose('先讀設定檔。真的嗎？好！Then start the server.')
+    assert texts(prose) == ['先讀設定檔。', '真的嗎？', '好！', 'Then start the server.']
 
 
 def test_physical_lines_are_flattened_before_segmentation() -> None:
@@ -155,6 +160,21 @@ def test_a_closing_quote_after_a_terminator_still_ends_the_sentence() -> None:
     assert texts(Prose('he said "stop." then left the room.')) == ['he said "stop."', 'then left the room.']
 
 
+@pytest.mark.parametrize(
+    'text',
+    [
+        '他說「停。」然後離開。',
+        'a paragraph of 「。」 was delivered where one was planned.',
+        'the model wrote "先處理這個查詢。" in one message and called the tool in the next.',
+        '確定要儲存嗎（Are you sure? It cannot be undone.）',
+        'the panel cut it to 「394716799....」 with the share gone.',
+        'a Chinese sentence ends at 。, ！, or ？ with no space after it.',
+    ],
+)
+def test_a_stop_inside_a_quotation_or_full_width_brackets_ends_no_sentence(text: str) -> None:
+    assert texts(Prose(text)) == [text]
+
+
 def test_sentence_offsets_address_the_flattened_text() -> None:
     prose = Prose('first one. second one.')
     first, second = prose.sentences()
@@ -251,6 +271,13 @@ def test_an_unindented_line_after_a_list_is_prose_again() -> None:
     flowing = [segment for segment in prose.segments() if not segment.is_literal]
 
     assert any('A sentence at the left margin.' in line for segment in flowing for line in segment.lines)
+
+
+def test_an_unindented_line_after_a_list_item_ending_in_a_full_width_stop_is_prose_again() -> None:
+    prose = Prose('1. 第一項。\n左邊界的一句話。')
+    flowing = [segment for segment in prose.segments() if not segment.is_literal]
+
+    assert any('左邊界的一句話。' in line for segment in flowing for line in segment.lines)
 
 
 def test_a_possessive_ends_its_sentence() -> None:

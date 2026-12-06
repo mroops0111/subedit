@@ -23,6 +23,10 @@ def severities(subject: Document, language: ProseLanguage) -> list[Severity]:
     [
         pytest.param('This paragraph was copied from the upstream README.\n', id='an English paragraph'),
         pytest.param('## Getting Started\n\n說明如何開始。\n', id='an untranslated heading'),
+        pytest.param(
+            '先讀設定檔。這一步很重要。Please run the database migration before you start the server.\n',
+            id='an English sentence after Chinese ones',
+        ),
     ],
 )
 def test_a_sentence_in_english_is_foreign_to_chinese_prose(source: str) -> None:
@@ -34,6 +38,14 @@ def test_a_sentence_in_english_is_foreign_to_chinese_prose(source: str) -> None:
     [
         pytest.param('使用 Docker Compose 與 Kubernetes Helm chart 部署服務。\n', id='terms in a Chinese sentence'),
         pytest.param('建立訂單 (CreateOrder) 會先檢查庫存。\n', id='a code name in parentheses'),
+        pytest.param(
+            '確定要儲存嗎？（This template is used to create a form. Are you sure you want to save it?）\n',
+            id='a translation in full-width parentheses',
+        ),
+        pytest.param(
+            '請用 UTF-8 儲存檔案。(To avoid corrupted characters, save the file as Unicode (UTF-8) encoded.)\n',
+            id='a translation holding parentheses of its own',
+        ),
         pytest.param('執行 `docker compose up --build --remove-orphans` 啟動。\n', id='a command in a code span'),
         pytest.param('## API\n\n說明介面。\n', id='a lone name as a heading'),
         pytest.param('禁止提交：API key、credentials、tokens\n', id='terms set apart by Chinese commas'),
