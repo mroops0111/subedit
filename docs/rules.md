@@ -109,7 +109,7 @@ These rules check a Markdown document against the template its project binds to 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
 | `missing-section` | A section the template lists that the document leaves out, unless the template marks it optional | `markdown` | Rewrite | `error` | None |
-| `unexpected-section` | A section the template does not list, or one the document holds twice | `markdown` | Rewrite | `error` | None |
+| `unexpected-section` | A section the template does not list, unless it sets `strict = false`, or one the document holds twice | `markdown` | Rewrite | `error` | None |
 | `section-out-of-order` | A section that comes after one the template lists below it | `markdown` | Rewrite | `error` | None |
 | `missing-section-content` | A section that lacks a kind of block the template asks it for, such as a table | `markdown` | Rewrite | `error` | None |
 

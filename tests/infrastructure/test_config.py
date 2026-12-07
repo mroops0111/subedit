@@ -384,9 +384,10 @@ def test_a_config_is_read_again_once_it_changes(project: Project) -> None:
 DECISION_TEMPLATE = (
     '[templates.adr]\n'
     'paths = ["docs/adr/*.md"]\n'
+    'strict = false\n'
     'sections = [\n'
     '  { title = "Context", hint = "Say what forces the decision." },\n'
-    '  { title = "Decision", sections = [{ title = "Options", optional = true, content = ["table"] }] },\n'
+    '  { title = "Decision", strict = false, sections = [{ title = "Options", optional = true, content = ["table"] }] },\n'
     '  { title = "Links", optional = true, lead = false },\n'
     ']\n'
 )
@@ -404,6 +405,9 @@ def test_a_template_binds_to_the_files_its_paths_match(project: Project) -> None
     assert options.optional
     assert options.content == frozenset({MarkdownContent.TABLE})
     assert not template.sections[2].lead
+    assert not template.strict
+    assert not template.sections[1].strict
+    assert template.sections[0].strict
 
 
 def test_a_file_no_template_matches_has_none(project: Project) -> None:

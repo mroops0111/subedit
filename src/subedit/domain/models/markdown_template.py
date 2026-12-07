@@ -20,6 +20,8 @@ class TemplateSection:
     # Whether the section opens with a sentence, as missing-lead-sentence asks, or may open straight into a block.
     lead: bool = True
     sections: tuple['TemplateSection', ...] = ()
+    # Whether the subsections it lists are the only ones it may hold, or others may sit among them.
+    strict: bool = True
 
     def __post_init__(self) -> None:
         _check_titles_differ(self.sections)
@@ -38,6 +40,8 @@ class MarkdownTemplate:
 
     name: str
     sections: tuple[TemplateSection, ...]
+    # Whether the sections it lists are the only ones a document may hold, or others may sit among them.
+    strict: bool = True
 
     def __post_init__(self) -> None:
         _check_titles_differ(self.sections)
@@ -47,7 +51,7 @@ class MarkdownTemplate:
         headings = tuple(unit for unit in units if unit.is_heading and not unit.quoted and not unit.list_depth)
         outline = TemplateOutline(anchor=next(iter(headings), None))
         if self.sections:
-            _compare(self.sections, _section_tree(headings), None, outline)
+            _compare(self.sections, self.strict, _section_tree(headings), None, outline)
         return outline
 
 
@@ -60,7 +64,7 @@ class TemplateOutline:
     matched: list[tuple[MarkdownBlock, TemplateSection]] = dataclasses.field(default_factory=list)
     # Each section the document leaves out, with the heading of the section that lists it.
     missing: list[tuple[TemplateSection, MarkdownBlock | None]] = dataclasses.field(default_factory=list)
-    # Each heading of a section the template does not list where it stands.
+    # Each heading of a section the template does not list where it stands, where it lists the only ones allowed.
     unexpected: list[MarkdownBlock] = dataclasses.field(default_factory=list)
     # Each heading of a section the document already holds.
     repeated: list[MarkdownBlock] = dataclasses.field(default_factory=list)
@@ -94,6 +98,7 @@ def _section_tree(headings: tuple[MarkdownBlock, ...]) -> list[_HeadingNode]:
 
 def _compare(
     sections: tuple[TemplateSection, ...],
+    strict: bool,
     nodes: list[_HeadingNode],
     parent: MarkdownBlock | None,
     outline: TemplateOutline,
@@ -102,8 +107,12 @@ def _compare(
     latest = -1
     for node in nodes:
         index = next((index for index, section in enumerate(sections) if section.is_titled(node.heading.text)), None)
-        if index is None or index in found:
-            (outline.unexpected if index is None else outline.repeated).append(node.heading)
+        if index is None:
+            if strict:
+                outline.unexpected.append(node.heading)
+            continue
+        if index in found:
+            outline.repeated.append(node.heading)
             continue
         found.add(index)
         section = sections[index]
@@ -112,7 +121,7 @@ def _compare(
             outline.out_of_order.append((node.heading, sections[latest]))
         latest = max(latest, index)
         if section.sections:
-            _compare(section.sections, node.children, node.heading, outline)
+            _compare(section.sections, section.strict, node.children, node.heading, outline)
     outline.missing.extend(
         (section, parent) for index, section in enumerate(sections) if index not in found and not section.optional
     )

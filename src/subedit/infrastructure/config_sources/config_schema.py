@@ -104,6 +104,7 @@ class TemplateSectionTable(pydantic.BaseModel):
     content: tuple[MarkdownContent, ...] = ()
     lead: bool = True
     sections: tuple['TemplateSectionTable', ...] = ()
+    strict: bool = True
 
     @property
     def section(self) -> TemplateSection:
@@ -114,6 +115,7 @@ class TemplateSectionTable(pydantic.BaseModel):
             content=frozenset(self.content),
             lead=self.lead,
             sections=tuple(table.section for table in self.sections),
+            strict=self.strict,
         )
 
 
@@ -124,6 +126,7 @@ class TemplateTable(pydantic.BaseModel):
 
     paths: tuple[str, ...] = pydantic.Field(min_length=1)
     sections: tuple[TemplateSectionTable, ...] = ()
+    strict: bool = True
 
     @pydantic.model_validator(mode='after')
     def _titles_differ(self) -> 'TemplateTable':
@@ -131,7 +134,7 @@ class TemplateTable(pydantic.BaseModel):
         return self
 
     def template(self, name: str) -> MarkdownTemplate:
-        return MarkdownTemplate(name, tuple(table.section for table in self.sections))
+        return MarkdownTemplate(name, tuple(table.section for table in self.sections), self.strict)
 
 
 class ConfigFile(pydantic.BaseModel):

@@ -457,6 +457,9 @@ The first level 1 heading titles the document, so a template's sections are leve
 | `content` | List of `paragraph`, `list`, `table`, `code`, `quote`, or `image` | `[]` | The blocks the section holds before its first subsection, in any order |
 | `lead` | Boolean | `true` | Whether the section opens with a sentence, as `missing-lead-sentence` asks, or may open straight into a block |
 | `sections` | List of sections | `[]` | The subsections in order, which a section listing none leaves free |
+| `strict` | Boolean | `true` | Whether the subsections listed are the only ones the section may hold, or others may sit among them |
+
+A template takes `strict` too, for its own sections. Set to `false`, the sections it lists stay required and in order, and a document may add others among them, as an architecture page adds its own before a fixed Design Decisions section.
 
 The [rule reference](docs/rules.md#templates) lists the rules that check a document against its template, which every project sets as it sets any rule.
 

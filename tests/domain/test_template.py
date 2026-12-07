@@ -89,6 +89,21 @@ def test_a_section_written_twice_is_unexpected_the_second_time() -> None:
     assert 'already holds a Consequences section' in repeated[0].message
 
 
+def test_a_template_not_strict_lets_other_sections_sit_among_its_own() -> None:
+    loose = dataclasses.replace(DECISION_RECORD, strict=False)
+    assert findings(COMPLETE + '\n## Appendix\n\nMore.\n', templated(loose)) == []
+    assert found_ids(COMPLETE.replace('## Context', '## Background'), templated(loose)) == ['missing-section']
+
+
+def test_a_section_not_strict_lets_other_subsections_sit_among_its_own() -> None:
+    template = MarkdownTemplate(
+        'adr', (TemplateSection('Decision', sections=(TemplateSection('Options'),), strict=False),)
+    )
+    text = '# Title\n\nLead.\n\n## Decision\n\nWe decide.\n\n### Risks\n\nFew.\n\n### Options\n\nTwo.\n'
+    assert findings(text, templated(template)) == []
+    assert found_ids(text + '\n## Appendix\n\nMore.\n', templated(template)) == ['unexpected-section']
+
+
 def test_a_section_that_lists_no_subsections_leaves_them_free() -> None:
     free = COMPLETE.replace('We need one store.\n', 'We need one store.\n\n### Load\n\nIt is small.\n')
     assert findings(free) == []
