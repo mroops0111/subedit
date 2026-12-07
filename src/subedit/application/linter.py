@@ -31,12 +31,12 @@ class RuleEngine:
             if rule_set.is_enabled(rule.metadata.rule_id) and not (fragment and rule.reads_whole_file)
         ]
         diagnostics: list[Diagnostic] = []
-        for unit in units:
-            for rule in enabled_rules:
-                if not rule.reads(unit):
-                    continue
-                for diagnostic in rule.check(unit, context):
-                    diagnostics.append(self._with_severity(diagnostic, rule, rule_set))
+        for rule in enabled_rules:
+            read_units = tuple(unit for unit in units if rule.reads(unit))
+            if not read_units:
+                continue
+            for diagnostic in rule.check_document(read_units, context):
+                diagnostics.append(self._with_severity(diagnostic, rule, rule_set))
         return tuple(diagnostics)
 
     def _with_severity(self, diagnostic: Diagnostic, rule: Rule[typing.Any], rule_set: RuleSet) -> Diagnostic:

@@ -39,6 +39,26 @@ class Rule(abc.ABC, typing.Generic[UnitT]):
     @abc.abstractmethod
     def check(self, unit: UnitT, context: RuleContext) -> typing.Iterable[Diagnostic]: ...
 
+    def check_document(self, units: tuple[UnitT, ...], context: RuleContext) -> typing.Iterable[Diagnostic]:
+        """The findings on the units a document holds of the rule's surface, each checked on its own."""
+        for unit in units:
+            yield from self.check(unit, context)
+
+
+class DocumentRule(Rule[UnitT]):
+    """A check on how the units of a document stand together, such as the order of its sections.
+
+    A unit read alone stands for a document of that unit.
+    """
+
+    reads_whole_file = True
+
+    @abc.abstractmethod
+    def check_document(self, units: tuple[UnitT, ...], context: RuleContext) -> typing.Iterable[Diagnostic]: ...
+
+    def check(self, unit: UnitT, context: RuleContext) -> typing.Iterable[Diagnostic]:
+        return self.check_document((unit,), context)
+
 
 class MeasuredRule(Rule[UnitT]):
     """A rule with a count a project may set, which measures what the count limits in the project's own prose.

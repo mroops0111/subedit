@@ -17,9 +17,12 @@ from ..domain.rules import (
     MidListBreakRule,
     MidSentenceColonRule,
     MissingLeadSentenceRule,
+    MissingSectionContentRule,
+    MissingSectionRule,
     ParagraphLineBreakRule,
     ParenthesisStyleRule,
     PlainCommentOnPublicRule,
+    SectionOutOfOrderRule,
     SignatureRestatingTagRule,
     SubjectNotImperativeRule,
     SubjectRunsIntoBodyRule,
@@ -27,6 +30,7 @@ from ..domain.rules import (
     SubjectTooLongRule,
     TableHeaderTitleCaseRule,
     UnbreakableSentenceRule,
+    UnexpectedSectionRule,
 )
 from .baseline_sources import FileBaselineSource, GitRevisionBaselineSource
 from .config_sources import CONFIG_NAME, ConfigError, FormatterWidths, TomlConfigSource
@@ -85,10 +89,18 @@ MARKDOWN_RULES = (
     MissingLeadSentenceRule(),
     HeadingNotNounPhraseRule(),
 )
+TEMPLATE_RULES = (MissingSectionRule(), UnexpectedSectionRule(), SectionOutOfOrderRule(), MissingSectionContentRule())
 LANGUAGE_RULES = (ForeignLanguageSentenceRule(),)
 COMMIT_RULES = (SubjectTooLongRule(), SubjectStyleRule(), SubjectNotImperativeRule(), SubjectRunsIntoBodyRule())
 ALL_RULES = (
-    LAYOUT_RULES + REWRITE_RULES + STRUCTURAL_RULES + WORDING_RULES + LANGUAGE_RULES + MARKDOWN_RULES + COMMIT_RULES
+    LAYOUT_RULES
+    + REWRITE_RULES
+    + STRUCTURAL_RULES
+    + WORDING_RULES
+    + LANGUAGE_RULES
+    + MARKDOWN_RULES
+    + TEMPLATE_RULES
+    + COMMIT_RULES
 )
 
 DEFAULT_CONFIG_SOURCE = TomlConfigSource(

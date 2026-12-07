@@ -20,6 +20,26 @@ class MarkdownBlockKind(enum.Enum):
     TABLE_HEADER = 'table header'
 
 
+class MarkdownContent(enum.Enum):
+    """A kind of block a section holds, as a template asks for one."""
+
+    PARAGRAPH = 'paragraph'
+    LIST = 'list'
+    TABLE = 'table'
+    CODE = 'code'
+    QUOTE = 'quote'
+    IMAGE = 'image'
+
+    @property
+    def described(self) -> str:
+        """The kind as a message names one, such as a code block."""
+        return _DESCRIBED_CONTENT.get(self, f'a {self.value}')
+
+
+# A kind whose name reads otherwise in a sentence than a plain article before it.
+_DESCRIBED_CONTENT = {MarkdownContent.CODE: 'a code block', MarkdownContent.IMAGE: 'an image'}
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class MarkdownLine:
     """One source line of a block, its text apart from the indent or quote marker that carries it inside a container."""
@@ -45,8 +65,8 @@ class MarkdownBlock(ProseUnit):
     # The paragraph is the first in its list item, so its first line carries the item's marker.
     opens_item: bool = False
     quoted: bool = False
-    # A heading whose section opens straight into a list, with no sentence to frame it.
-    leads_into_list: bool = False
+    # What a heading's section holds before its first subsection, in order.
+    section_content: tuple[MarkdownContent, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.lines:
@@ -88,6 +108,11 @@ class MarkdownBlock(ProseUnit):
     @property
     def is_quoted(self) -> bool:
         return self.quoted
+
+    @property
+    def opens_without_lead(self) -> bool:
+        """Whether the heading's section opens straight into a block such as a list, with no sentence to frame it."""
+        return bool(self.section_content) and self.section_content[0] is not MarkdownContent.PARAGRAPH
 
     @property
     def is_fragment(self) -> bool:

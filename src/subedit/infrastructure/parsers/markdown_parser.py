@@ -6,7 +6,7 @@ from tree_sitter import Language, Node, Parser
 from ...domain.models.document import Document
 from ...domain.models.embedded import EmbeddedDocument
 from ...domain.models.file_type import FileType
-from ...domain.models.markdown import MarkdownBlock, MarkdownBlockKind, MarkdownLine
+from ...domain.models.markdown import MarkdownBlock, MarkdownBlockKind, MarkdownContent, MarkdownLine
 from ...domain.models.position import SourceRange
 from ...domain.models.prose_unit import ProseUnit
 from ...domain.ports.source_parser import ParsedDocument, SourceParser
@@ -15,7 +15,16 @@ from ...domain.ports.source_parser import ParsedDocument, SourceParser
 MARKDOWN = FileType('markdown', frozenset({'.md', '.markdown'}), '.md', 'markdown')
 
 _MARKDOWN_LANGUAGE = Language(tree_sitter_markdown.language())
+_INLINE_LANGUAGE = Language(tree_sitter_markdown.inline_language())
 _HEADINGS = frozenset({'atx_heading', 'setext_heading'})
+# What each block a section holds counts as, where a paragraph counts by its inline content instead.
+_CONTENT_BY_NODE = {
+    'list': MarkdownContent.LIST,
+    'pipe_table': MarkdownContent.TABLE,
+    'fenced_code_block': MarkdownContent.CODE,
+    'indented_code_block': MarkdownContent.CODE,
+    'block_quote': MarkdownContent.QUOTE,
+}
 
 # Code, tables, HTML, and front matter hold no prose, so no checker reads them, though a rule reads a table's header.
 _LITERAL_BLOCKS = frozenset(
@@ -133,7 +142,7 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
             list_depth=context.list_depth,
             opens_item=parent is not None and parent.type == 'list_item' and self._first_block(parent) == node,
             quoted=context.quoted,
-            leads_into_list=kind is MarkdownBlockKind.HEADING and self._next_block_type(node) == 'list',
+            section_content=self._section_content(node, source_bytes) if kind is MarkdownBlockKind.HEADING else (),
         )
 
     def _header_cells(self, table: Node, source_bytes: bytes, context: '_Context') -> list[MarkdownBlock]:
@@ -160,9 +169,31 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
     def _first_block(self, item: Node) -> Node | None:
         return next((child for child in item.children if not child.type.startswith('list_marker')), None)
 
-    def _next_block_type(self, heading: Node) -> str | None:
+    # A heading's section holds the blocks after it, up to the section of its first subheading.
+    def _section_content(self, heading: Node, source_bytes: bytes) -> tuple[MarkdownContent, ...]:
+        content: list[MarkdownContent] = []
         sibling = heading.next_named_sibling
-        return sibling.type if sibling is not None else None
+        while sibling is not None and sibling.type != 'section' and sibling.type not in _HEADINGS:
+            if sibling.type == 'paragraph':
+                content.extend(self._paragraph_content(sibling, source_bytes))
+            elif sibling.type in _CONTENT_BY_NODE:
+                content.append(_CONTENT_BY_NODE[sibling.type])
+            sibling = sibling.next_named_sibling
+        return tuple(content)
+
+    # A paragraph of images alone shows images, and one with words around them reads as prose that also shows one.
+    def _paragraph_content(self, paragraph: Node, source_bytes: bytes) -> tuple[MarkdownContent, ...]:
+        inline = self._inline_of(paragraph)
+        if inline is None:
+            return ()
+        text = source_bytes[inline.start_byte : inline.end_byte]
+        tree = Parser(_INLINE_LANGUAGE).parse(text)
+        images = [child for child in tree.root_node.children if child.type == 'image']
+        remainder = bytearray(text)
+        for image in images:
+            remainder[image.start_byte : image.end_byte] = b' ' * (image.end_byte - image.start_byte)
+        content = (MarkdownContent.PARAGRAPH,) if remainder.strip() else ()
+        return content + ((MarkdownContent.IMAGE,) if images else ())
 
     def _inline_of(self, node: Node) -> Node | None:
         for child in node.children:

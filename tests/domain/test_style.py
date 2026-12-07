@@ -300,9 +300,27 @@ def test_title_case_leaves_code_names_and_acronyms_alone(text: str, expected: st
     assert title_case(text) == expected
 
 
-def test_a_heading_straight_into_a_list_needs_a_lead_sentence() -> None:
-    assert 'missing-lead-sentence' in ids(markdown('## Transport\n\n- stdio\n- SSE\n'))
-    assert 'missing-lead-sentence' not in ids(markdown('## Transport\n\nThere are two.\n\n- stdio\n- SSE\n'))
+@pytest.mark.parametrize(
+    'block',
+    [
+        pytest.param('- stdio\n- SSE\n', id='list'),
+        pytest.param('| Transport | Use |\n| --- | --- |\n| stdio | Local |\n', id='table'),
+        pytest.param('![Transports](transports.png)\n', id='image'),
+        pytest.param('```sh\nmake\n```\n', id='code'),
+        pytest.param('> Quoted.\n', id='quote'),
+    ],
+)
+def test_a_heading_straight_into_a_block_needs_a_lead_sentence(block: str) -> None:
+    assert 'missing-lead-sentence' in ids(markdown(f'## Transport\n\n{block}'))
+    assert 'missing-lead-sentence' not in ids(markdown(f'## Transport\n\nThere are two.\n\n{block}'))
+
+
+def test_a_heading_inside_a_list_item_needs_a_lead_sentence_too() -> None:
+    assert 'missing-lead-sentence' in ids(markdown('* ## Transport\n\n  * stdio\n'))
+
+
+def test_a_heading_straight_into_its_subsection_needs_no_lead_sentence() -> None:
+    assert 'missing-lead-sentence' not in ids(markdown('## Transport\n\n### Local\n\nIt runs here.\n'))
 
 
 @pytest.mark.parametrize(

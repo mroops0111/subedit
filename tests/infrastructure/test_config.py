@@ -5,6 +5,7 @@ import pytest
 from factories import Project
 
 from subedit.domain import ProseLanguage, Severity
+from subedit.domain.models.markdown import MarkdownContent
 from subedit.infrastructure import (
     ALL_RULES,
     CONFIG_NAME,
@@ -378,3 +379,76 @@ def test_a_config_is_read_again_once_it_changes(project: Project) -> None:
     project.write(CONFIG_NAME, '[subedit]\nline-width = 100\n')
 
     assert config_source.resolve(str(target)).line_width == 100
+
+
+DECISION_TEMPLATE = (
+    '[templates.adr]\n'
+    'paths = ["docs/adr/*.md"]\n'
+    'sections = [\n'
+    '  { title = "Context", hint = "Say what forces the decision." },\n'
+    '  { title = "Decision", sections = [{ title = "Options", optional = true, content = ["table"] }] },\n'
+    '  { title = "Links", optional = true, lead = false },\n'
+    ']\n'
+)
+
+
+def test_a_template_binds_to_the_files_its_paths_match(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE)
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001-use-postgres.md', '# Use Postgres\n')))
+    template = rules.for_language('markdown').template
+
+    assert template is not None
+    assert template.name == 'adr'
+    assert [section.title for section in template.sections] == ['Context', 'Decision', 'Links']
+    options = template.sections[1].sections[0]
+    assert options.optional
+    assert options.content == frozenset({MarkdownContent.TABLE})
+    assert not template.sections[2].lead
+
+
+def test_a_file_no_template_matches_has_none(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE)
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('README.md', '# Readme\n')))
+    assert rules.for_language('markdown').template is None
+
+
+def test_a_file_two_templates_match_is_an_error(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE + '\n[templates.notes]\npaths = ["docs/**"]\n')
+    target = project.write('docs/adr/0001-use-postgres.md', '# Use Postgres\n')
+    with pytest.raises(ConfigError, match='templates adr and notes both match'):
+        DEFAULT_CONFIG_SOURCE.resolve(str(target))
+
+
+def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> None:
+    project.write(PYPROJECT, '[tool.subedit.templates.adr]\npaths = ["docs/adr/*.md"]\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001.md', '# Decision\n')))
+    template = rules.for_language('markdown').template
+    assert template is not None
+    assert template.name == 'adr'
+
+
+@pytest.mark.parametrize(
+    ('body', 'complaint'),
+    [
+        pytest.param('[templates.adr]\nsections = []\n', 'templates.adr.paths: Field required', id='no paths'),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context", content = ["chart"] }]\n',
+            "Input should be 'paragraph', 'list', 'table', 'code', 'quote' or 'image'",
+            id='unknown content',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context" }, { title = "context" }]\n',
+            'context is listed twice among the same sections',
+            id='a title twice',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context", required = true }]\n',
+            'required: is not a setting subedit knows',
+            id='unknown key',
+        ),
+    ],
+)
+def test_a_template_written_wrong_names_its_mistake(project: Project, body: str, complaint: str) -> None:
+    target = configured(project, body)
+    with pytest.raises(ConfigError, match=re.escape(complaint)):
+        source().resolve(str(target))

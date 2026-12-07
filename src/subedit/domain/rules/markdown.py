@@ -122,23 +122,35 @@ def title_case_settings(context: RuleContext) -> tuple[tuple[str, ...], TitleCas
 class MissingLeadSentenceRule(Rule[MarkdownBlock]):
     metadata = RuleMetadata(
         rule_id='missing-lead-sentence',
-        summary='A heading opens with a sentence that frames its section, never straight into a list.',
+        summary=(
+            'A heading opens with a sentence that frames its section, '
+            'never straight into a block such as a list, a table, or an image.'
+        ),
         fix_kind=FixKind.REWRITE,
     )
     surface = MarkdownBlock
 
     def check(self, unit: MarkdownBlock, context: RuleContext) -> typing.Iterable[Diagnostic]:
-        if not unit.leads_into_list:
+        if not unit.opens_without_lead:
             return
         yield Diagnostic(
             rule_id=self.metadata.rule_id,
             range=unit.range,
             message=(
-                'This heading opens straight into a list. '
-                'Add a sentence or two under it that frames what the list holds.'
+                f'This heading opens straight into {unit.section_content[0].described}. '
+                'Add a sentence or two under it that frames what the section holds.'
             ),
             fix=Fix.rewrite(),
         )
+
+    def check_document(self, units: tuple[MarkdownBlock, ...], context: RuleContext) -> typing.Iterable[Diagnostic]:
+        """The findings on each heading, but one whose template section may open straight into a block."""
+        template = context.rule_set.template
+        outline = template.outline(units) if template is not None else None
+        for unit in units:
+            section = outline.section_for(unit) if outline is not None else None
+            if section is None or section.lead:
+                yield from self.check(unit, context)
 
 
 class HeadingNotNounPhraseRule(Rule[MarkdownBlock]):

@@ -3,6 +3,8 @@ import typing
 import pydantic
 
 from ...domain.models.diagnostic import SEVERITY_BY_NAME, Severity
+from ...domain.models.markdown import MarkdownContent
+from ...domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from ...domain.models.prose_language import ProseLanguage
 
 
@@ -91,12 +93,54 @@ class SurfaceTable(SharedSettings):
 SurfaceEntry = typing.Annotated[typing.Literal['off'] | SurfaceTable, pydantic.Field(union_mode='left_to_right')]
 
 
+class TemplateSectionTable(pydantic.BaseModel):
+    """A section a template lists, as a project writes it."""
+
+    model_config = pydantic.ConfigDict(frozen=True, extra='forbid')
+
+    title: str = pydantic.Field(min_length=1)
+    optional: bool = False
+    hint: str = ''
+    content: tuple[MarkdownContent, ...] = ()
+    lead: bool = True
+    sections: tuple['TemplateSectionTable', ...] = ()
+
+    @property
+    def section(self) -> TemplateSection:
+        return TemplateSection(
+            title=self.title,
+            optional=self.optional,
+            hint=self.hint,
+            content=frozenset(self.content),
+            lead=self.lead,
+            sections=tuple(table.section for table in self.sections),
+        )
+
+
+class TemplateTable(pydantic.BaseModel):
+    """A template a project binds to the Markdown files its paths match."""
+
+    model_config = pydantic.ConfigDict(frozen=True, extra='forbid')
+
+    paths: tuple[str, ...] = pydantic.Field(min_length=1)
+    sections: tuple[TemplateSectionTable, ...] = ()
+
+    @pydantic.model_validator(mode='after')
+    def _titles_differ(self) -> 'TemplateTable':
+        self.template('')
+        return self
+
+    def template(self, name: str) -> MarkdownTemplate:
+        return MarkdownTemplate(name, tuple(table.section for table in self.sections))
+
+
 class ConfigFile(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True, extra='forbid')
 
     subedit: SubeditSection = pydantic.Field(default_factory=SubeditSection)
     rules: dict[str, RuleEntry] = pydantic.Field(default_factory=dict)
     surfaces: dict[str, SurfaceEntry] = pydantic.Field(default_factory=dict)
+    templates: dict[str, TemplateTable] = pydantic.Field(default_factory=dict)
 
     @property
     def surface_tables(self) -> dict[str, SurfaceTable]:

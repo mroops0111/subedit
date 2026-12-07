@@ -395,7 +395,7 @@ code-blocks = true
 heading-title-case = { style = "chicago", exceptions = ["npm"] }
 ```
 
-In `pyproject.toml`, the same keys sit under `[tool.subedit]`, `[tool.subedit.rules]`, `[tool.subedit.rules.<name>]`, `[tool.subedit.surfaces]`, and `[tool.subedit.surfaces.<name>]`.
+In `pyproject.toml`, the same keys sit under `[tool.subedit]`, `[tool.subedit.rules]`, `[tool.subedit.rules.<name>]`, `[tool.subedit.surfaces]`, `[tool.subedit.surfaces.<name>]`, and `[tool.subedit.templates.<name>]`.
 
 <details>
 <summary><b>Settings</b>: the width, excluded paths, abbreviations, the prose language, and what each surface sets</summary>
@@ -430,9 +430,39 @@ A surface's own width applies unless the project sets one. A width chosen for co
 
 </details>
 
+#### Templates
+
+A project shapes each kind of Markdown document it keeps, such as a decision record or a release note, with a template under `[templates.<name>]`. The template binds to the files its `paths` match, relative to the config file, and lists the sections each holds in order. A file that two templates match stops subedit with an error, so each file has one shape.
+
+```toml
+[templates.adr]
+paths = ["docs/adr/*.md"]
+sections = [
+  { title = "Context", hint = "Say what forces the decision." },
+  { title = "Decision", sections = [
+      { title = "Options Considered", optional = true, content = ["table"] },
+  ] },
+  { title = "Consequences", content = ["list"] },
+  { title = "Links", optional = true, lead = false },
+]
+```
+
+The first level 1 heading titles the document, so a template's sections are level 2 headings, and the sections nested under one sit a level below it. Each section takes the keys below.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `title` | String | Required | The heading's text, matched whatever its case |
+| `optional` | Boolean | `false` | Whether the document may leave the section out |
+| `hint` | String | None | What the section holds, which a finding on the missing section passes on |
+| `content` | List of `paragraph`, `list`, `table`, `code`, `quote`, or `image` | `[]` | The blocks the section holds before its first subsection, in any order |
+| `lead` | Boolean | `true` | Whether the section opens with a sentence, as `missing-lead-sentence` asks, or may open straight into a block |
+| `sections` | List of sections | `[]` | The subsections in order, which a section listing none leaves free |
+
+The [rule reference](docs/rules.md#templates) lists the rules that check a document against its template, which every project sets as it sets any rule.
+
 ### Rules
 
-`subedit` ships 25 native rules, a bundled Vale style of 5 rules, and AutoCorrect. Every rule is set by name under `[rules]` to `"error"`, `"warning"`, or `"off"`, or for one surface under `[surfaces.<name>.rules]`, and its fix kind follows [Fix Kinds](#fix-kinds).
+`subedit` ships 29 native rules, a bundled Vale style of 5 rules, and AutoCorrect. Every rule is set by name under `[rules]` to `"error"`, `"warning"`, or `"off"`, or for one surface under `[surfaces.<name>.rules]`, and its fix kind follows [Fix Kinds](#fix-kinds).
 
 The surfaces share one house style, and differ where their forms differ. A comment and a commit message are laid out against a width, while Markdown has none and is built from paragraphs and headings. A comment sits beside the code it explains, and a commit message tells a change.
 
@@ -450,7 +480,8 @@ The surfaces share one house style, and differ where their forms differ. A comme
 | CJK Spacing | A space between CJK and Latin text | Same | Same | [Spacing](docs/rules.md#spacing) |
 | Line Breaks | Within the width, only at clause commas | One source line per paragraph or list item | Within the width, only at clause commas, and a blank line under the subject | [Layout](docs/rules.md#layout) |
 | Long Sentences | Rewritten when no clause comma can carry the break | Not checked, since no line breaks | Same as comments | [Sentence](docs/rules.md#sentence) |
-| Structure | A docstring on each public symbol, no banner, no restated signature, and a short block | A lead sentence under each heading that opens a list | Not checked | [Structure](docs/rules.md#structure) |
+| Structure | A docstring on each public symbol, no banner, no restated signature, and a short block | A lead sentence under each heading that opens a block, such as a list or a table | Not checked | [Structure](docs/rules.md#structure) |
+| Templates | Not checked | The sections a project's template lists, in its order, each holding the blocks it asks for | Not checked | [Templates](docs/rules.md#templates) |
 | Titles | None | Headings and table headers in Title Case, not bold, and a noun phrase | A subject that fits, follows the project convention, ends with no period, and gives an instruction | [Titles](docs/rules.md#titles) |
 | Stale References | No change narration, ticket number, or date | Not checked, since a note may tell a history | Not checked, since a commit tells one | [Wording](docs/rules.md#wording) |
 

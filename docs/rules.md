@@ -1,6 +1,6 @@
 # Rules
 
-`subedit` ships 25 native rules, a bundled Vale style of 5 rules, and AutoCorrect. This page lists every rule by the concern it holds, and the [README](../README.md#rules) compares how the surfaces differ.
+`subedit` ships 29 native rules, a bundled Vale style of 5 rules, and AutoCorrect. This page lists every rule by the concern it holds, and the [README](../README.md#rules) compares how the surfaces differ.
 
 The Surfaces column names what each rule reads, by the names a project writes under `[surfaces]`. A rule is set for every surface by name under `[rules]`, to `"error"`, `"warning"`, or `"off"`, as in `"subedit.DateRef" = "off"`. It is set for one surface alone under `[surfaces.<name>.rules]`, as the [README](../README.md#configuration) shows. An error fails `check` and stops an agent, while a warning is shown as advice. The fix kind states who resolves a finding, as [Fix Kinds](../README.md#fix-kinds) describes.
 
@@ -96,11 +96,24 @@ These rules check where documentation lives, how much of it there is, and how a 
 | `signature-restating-tag` | A doc comment section that restates types the signature already carries, such as `Args:` or `@param` | `comments` | Rewrite | `error` | None |
 | `file-header-comment` | A banner comment opening the file before its first declaration | `comments` | Rewrite | `warning` | None |
 | `comment-too-long` | A comment long enough to restate the code below it | `comments` | Rewrite | `warning` | `max-plain-lines` (4), `max-internal-doc-lines` (13), `max-public-doc-lines` (20) |
-| `missing-lead-sentence` | A heading that opens straight into a list, with no sentence to frame it | `markdown` | Rewrite | `error` | None |
+| `missing-lead-sentence` | A heading that opens straight into a block, such as a list, a table, or an image, with no sentence to frame it | `markdown` | Rewrite | `error` | None |
 
 The `comment-too-long` limits are line counts, for a plain comment and for a doc comment on an internal or a public symbol, set from the 95th percentile of a measured corpus. `subedit stats` reports the same percentiles for your repository, and does so for every count a rule takes.
 
 A plain comment right under another declaration may head a group rather than document one symbol, so `plain-comment-on-public` reports that case as a warning.
+
+## Templates
+
+These rules check a Markdown document against the template its project binds to it, and read nothing in a document no template matches. A template lists the sections a kind of document holds, such as a decision record, as the [README](../README.md#templates) shows.
+
+| Rule | Catches | Surfaces | Fix Kind | Default | Options |
+| --- | --- | --- | --- | --- | --- |
+| `missing-section` | A section the template lists that the document leaves out, unless the template marks it optional | `markdown` | Rewrite | `error` | None |
+| `unexpected-section` | A section the template does not list, or one the document holds twice | `markdown` | Rewrite | `error` | None |
+| `section-out-of-order` | A section that comes after one the template lists below it | `markdown` | Rewrite | `error` | None |
+| `missing-section-content` | A section that lacks a kind of block the template asks it for, such as a table | `markdown` | Rewrite | `error` | None |
+
+The first level 1 heading titles the document, so the template's sections are its level 2 headings, and each one's subsections a level below. A title matches whatever its case. A section that lists no subsections leaves its own free, so only a section that lists some has them checked. A finding on a missing section passes on the section's `hint`, so an agent knows what to write. A section's content is what it holds before its first subsection, and a paragraph of words around an image counts as both. A project that allows sections its template does not list switches `unexpected-section` off.
 
 ## Titles
 

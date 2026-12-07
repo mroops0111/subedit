@@ -6,6 +6,7 @@ import typing
 
 from ...domain.models.diagnostic import RuleMetadata
 from ...domain.models.file_type import FileType
+from ...domain.models.markdown_template import MarkdownTemplate
 from ...domain.models.prose_language import ProseLanguage
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
@@ -15,7 +16,7 @@ from .formatter_width import FormatterWidths
 CONFIG_NAME = 'subedit.toml'
 _PYPROJECT_NAME = 'pyproject.toml'
 # The tables that sit beside [tool.subedit]'s own settings rather than among them.
-_TABLES = ('rules', 'surfaces')
+_TABLES = ('rules', 'surfaces', 'templates')
 
 # A file as it stood when read, by its path, the time it last changed, and its size.
 _FileStamp = tuple[pathlib.Path, int, int]
@@ -48,7 +49,14 @@ class TomlConfigSource:
         config_file = self._read(path)
         if config_file is None:
             return self.defaults(path)
-        return self._to_rule_set(config_file, path)
+        rule_set = self._to_rule_set(config_file, path)
+        template = self._template_for(config_file, path)
+        if template is None:
+            return rule_set
+        by_language = {
+            language: dataclasses.replace(rules, template=template) for language, rules in rule_set.by_language.items()
+        }
+        return dataclasses.replace(rule_set, template=template, by_language=by_language)
 
     def defaults(self, path: str = '') -> RuleSet:
         return RuleSet(enabled_rule_ids=frozenset(self._available_rule_ids), line_width=self.default_width(path))
@@ -69,11 +77,7 @@ class TomlConfigSource:
         return config_file.subedit.exclude if config_file else ()
 
     def is_excluded(self, target: pathlib.Path, root: pathlib.Path, patterns: tuple[str, ...]) -> bool:
-        try:
-            relative = target.resolve().relative_to(root.resolve()).as_posix()
-        except ValueError:
-            relative = target.resolve().as_posix()
-        return any(fnmatch.fnmatch(relative, pattern) for pattern in patterns)
+        return _matches(target, root, patterns)
 
     def is_adopted(self, path: str) -> bool:
         """Whether a subedit.toml or a pyproject.toml with [tool.subedit] covers the path, as a project opts in."""
@@ -82,6 +86,18 @@ class TomlConfigSource:
     def root_for(self, path: str) -> pathlib.Path:
         config_path = self._locate(pathlib.Path(path))
         return config_path.parent if config_path else pathlib.Path.cwd()
+
+    # A file two templates match would be shaped two ways, which the project has to settle.
+    def _template_for(self, config_file: ConfigFile, path: str) -> MarkdownTemplate | None:
+        if not config_file.templates:
+            return None
+        target = pathlib.Path(path)
+        names = [
+            name for name, table in config_file.templates.items() if _matches(target, self.root_for(path), table.paths)
+        ]
+        if len(names) > 1:
+            raise ConfigError(f'{path}: templates {" and ".join(names)} both match it, so narrow their paths')
+        return config_file.templates[names[0]].template(names[0]) if names else None
 
     def _read(self, path: str) -> ConfigFile | None:
         config_path = self._locate(pathlib.Path(path))
@@ -259,6 +275,15 @@ class TomlConfigSource:
             abbreviations=frozenset(config_file.subedit.abbreviations),
             prose_language=prose_language,
         )
+
+
+# A pattern matches a path relative to the project's root, as git and the project's other tools write one.
+def _matches(target: pathlib.Path, root: pathlib.Path, patterns: tuple[str, ...]) -> bool:
+    try:
+        relative = target.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        relative = target.resolve().as_posix()
+    return any(fnmatch.fnmatch(relative, pattern) for pattern in patterns)
 
 
 def _stamp(path: pathlib.Path) -> _FileStamp:
