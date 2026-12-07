@@ -35,7 +35,7 @@ RuleEntry = typing.Annotated[
 ]
 
 
-# A tag is read into its language as the config is parsed, so the field's type needs this before the class.
+# SharedSettings reads a tag through this, so it comes first.
 def _prose_language(value: object) -> ProseLanguage | None:
     if value is None or isinstance(value, ProseLanguage):
         return value
@@ -45,20 +45,19 @@ def _prose_language(value: object) -> ProseLanguage | None:
 
 
 class SharedSettings(pydantic.BaseModel):
-    """What a project sets for every surface under [subedit], which a surface's own table may set again."""
+    """What [subedit] sets for every surface, which a surface's table may set again."""
 
     model_config = pydantic.ConfigDict(frozen=True, populate_by_name=True, extra='forbid', arbitrary_types_allowed=True)
 
     # Left unset, the width falls back to the language's own default.
     line_width: int | None = pydantic.Field(default=None, alias='line-width', gt=0)
-    # A BCP 47 tag, such as en or ja, read into the language it names.
-    # Left unset, no rule checks which language the prose is in.
+    # A BCP 47 tag, such as en or ja. Left unset, no language is checked.
     prose_language: typing.Annotated[ProseLanguage | None, pydantic.PlainValidator(_prose_language)] = pydantic.Field(
         default=None, alias='prose-language'
     )
 
     def over(self, project: 'SharedSettings') -> 'SharedSettings':
-        """These settings laid over the project's, so each one left unset here keeps the project's."""
+        """These settings over the project's, where each one left unset keeps the project's."""
         values = {name: getattr(self, name) for name in SharedSettings.model_fields}
         return SharedSettings.model_construct(
             **{name: getattr(project, name) if value is None else value for name, value in values.items()}

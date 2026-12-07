@@ -2,23 +2,22 @@ import dataclasses
 import typing
 import unicodedata
 
-from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
+from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity, opening_words
 from ..models.measurement import Measurement
-from ..models.prose import enclosed_spans, is_protected, opening_words, protected_spans
-from ..models.prose_language import COUNTING_UNITS, CountingUnit, ProseLanguage, WrittenUnit, longest_foreign_run
+from ..models.prose import enclosed_spans, is_protected, protected_spans
+from ..models.prose_language import ProseLanguage, WrittenUnit, longest_foreign_run
 from ..models.prose_unit import ProseUnit
 from ..models.rule_option import CountOption, CountRole
+from ..models.words import COUNTING_UNITS, CountingUnit
 from ..ports.rule import MeasuredRule, RuleContext
 
 
-# How much of another script a sentence must hold in a row to be foreign, once that script outweighs its own,
-# counted in each unit a script is counted in.
-# A phrase runs on, while a list of terms set apart by commas does not,
-# so a sentence carrying a few terms reads as the language it is in.
+# How many foreign units in a row make a sentence foreign once another script outweighs its own.
+# A phrase runs that long, while a list of terms set apart by commas does not.
 _MIN_FOREIGN_BY_UNIT = {
     unit: CountOption(f'min-foreign-{unit.name}', 4, CountRole.THRESHOLD) for unit in COUNTING_UNITS
 }
-# How many units a sentence with none of the language at all holds to be foreign, since one alone, such as API, names.
+# How many units make a sentence with none of the language foreign, since one alone, such as API, names.
 _MIN_WHOLLY_FOREIGN_UNITS = CountOption('min-wholly-foreign-units', 2, CountRole.THRESHOLD)
 
 
@@ -27,7 +26,7 @@ class ForeignLanguageSentenceRule(MeasuredRule[ProseUnit]):
         rule_id='foreign-language-sentence',
         summary='A sentence is written in the script of the language the project declares for its prose.',
         fix_kind=FixKind.REWRITE,
-        # Which language a sentence is in is a count of its words, which a list of names can mislead.
+        # A count, which a list of names can mislead, decides the language.
         default_severity=Severity.WARNING,
         options=(*_MIN_FOREIGN_BY_UNIT.values(), _MIN_WHOLLY_FOREIGN_UNITS),
     )
@@ -59,12 +58,12 @@ class ForeignLanguageSentenceRule(MeasuredRule[ProseUnit]):
         if language is None:
             return
         for counted in _counted_sentences(unit, language, context):
-            # A sentence with none of the language meets only the wholly foreign minimum.
+            # A sentence with none of the language weighs only on the wholly foreign minimum.
             if not counted.native_weight:
                 if counted.foreign_units:
                     yield Measurement(_MIN_WHOLLY_FOREIGN_UNITS, counted.foreign_units)
                 continue
-            # Only a sentence another script outweighs meets the run minimum, so only its runs weigh on it.
+            # Only a sentence another script outweighs weighs on the run minimum.
             if counted.outweighs:
                 for counting_unit, option in _MIN_FOREIGN_BY_UNIT.items():
                     if run := counted.foreign_runs[counting_unit]:
@@ -73,13 +72,13 @@ class ForeignLanguageSentenceRule(MeasuredRule[ProseUnit]):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _CountedSentence:
-    """A sentence with how much of it is in the declared language's script and how much in another."""
+    """A sentence with how much of it is in the declared script and how much in another."""
 
     text: str
     native_weight: int
     foreign_weight: int
     foreign_units: int
-    # The most foreign units of each kind in a row, as a phrase or a clause in another language runs.
+    # The most foreign units of each kind in a row.
     foreign_runs: dict[CountingUnit, int]
 
     @property
@@ -93,7 +92,7 @@ class _CountedSentence:
         return runs_long and self.outweighs
 
 
-# A list item is prose laid out by hand, so its sentences are judged as a paragraph's are.
+# A list item is judged as a paragraph is.
 def _counted_sentences(
     unit: ProseUnit, language: ProseLanguage, context: RuleContext
 ) -> typing.Iterator[_CountedSentence]:
@@ -118,7 +117,7 @@ def _weight(units: typing.Iterable[WrittenUnit]) -> int:
     return sum(written.unit.weight for written in units)
 
 
-# Code, a URL, a quotation, and a parenthetical may each hold text in its source language, so none is counted.
+# Code, URLs, quotations, and parentheticals may quote another language, so none counts.
 def _judged_text(sentence: str) -> str:
     spans = protected_spans(sentence) + tuple(
         (start, end) for start, end in enclosed_spans(sentence) if _opens_a_parenthetical(sentence[start])
@@ -126,6 +125,6 @@ def _judged_text(sentence: str) -> str:
     return ''.join(' ' if is_protected(offset, spans) else character for offset, character in enumerate(sentence))
 
 
-# A parenthesis of any width opens one, and a link's square bracket or a corner bracket does not.
+# Only a parenthesis, of any width, opens a parenthetical.
 def _opens_a_parenthetical(character: str) -> bool:
     return 'PARENTHESIS' in unicodedata.name(character, '')

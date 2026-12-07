@@ -2,6 +2,7 @@ import dataclasses
 import enum
 import typing
 
+from .characters import text_width
 from .position import SourceRange
 from .rule_option import RuleOption
 from .text import TextEdit
@@ -148,3 +149,14 @@ class Report:
             tuple(merged_diagnostics),
             tuple(dict.fromkeys((*self.unavailable_sources, *other.unavailable_sources))),
         )
+
+
+def opening_words(text: str) -> str:
+    """The first eight words of a text, as a finding quotes the sentence it names.
+
+    Text set without spaces between words is cut to forty-eight columns, about what eight words fill.
+    """
+    excerpt = ' '.join(text.split()[:8])
+    while text_width(excerpt) > 48:
+        excerpt = excerpt[:-1]
+    return excerpt

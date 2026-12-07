@@ -1,9 +1,9 @@
 import dataclasses
 import typing
 
+from ..domain.models.characters import text_width
 from ..domain.models.document import Document
 from ..domain.models.laid_out_prose import LaidOutProse
-from ..domain.models.prose import text_width
 from ..domain.models.prose_unit import ProseUnit
 from ..domain.models.reflow import comma_breaks
 from ..domain.models.rule_option import CountOption

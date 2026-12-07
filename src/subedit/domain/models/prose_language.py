@@ -6,14 +6,10 @@ import langcodes
 import langcodes.data_dicts
 import regex
 
+from .words import COUNTING_UNITS, CountingUnit
 
-# A letter of a script set without spaces between its words, such as a Chinese ideograph, a kana, or a Thai letter,
-# takes one of these Unicode line break classes, since nothing but the letters marks where its words end.
-_UNSPACED = r'[\p{Line_Break=ID}\p{Line_Break=CJ}\p{Line_Break=SA}]'
-_SPACED_LETTER = rf'[[\p{{L}}\p{{M}}]--{_UNSPACED}]'
-# What a word of a script set with spaces stands apart from, so one written against unspaced text still counts.
-_WORD_NEIGHBOR = rf'[[\p{{L}}\p{{M}}\p{{N}}_]--{_UNSPACED}]'
-# A script code that stands for others, as ISO 15924 defines it, written in the scripts it stands for.
+
+# The ISO 15924 codes that stand for several scripts.
 _SCRIPT_COMPONENTS = {
     'Hans': ('Hani',),
     'Hant': ('Hani',),
@@ -22,48 +18,7 @@ _SCRIPT_COMPONENTS = {
     'Jpan': ('Hani', 'Hira', 'Kana'),
     'Kore': ('Hang', 'Hani'),
 }
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class CountingUnit:
-    """What text in a script is counted in, by whether the script sets spaces between its words."""
-
-    # The unit's name in the plural, as an option or a message names it.
-    name: str
-    # How much one unit weighs against a unit of another kind.
-    weight: int
-    # The pattern one unit matches, which holds no group of its own.
-    pattern: str
-    # What may stand between two units in a row, as a phrase runs on.
-    gap: regex.Pattern[str]
-
-
-# A word holds two letters or more, apart from any digit or underscore, with no capital after a lowercase letter,
-# so a lone letter, an identifier such as SignTaskUsed, or a code such as DSCLD2019 is no word.
-# Words in a row have only spaces between them, and perhaps a lone letter, as a phrase does and a list does not.
-WORD = CountingUnit(
-    'words',
-    weight=2,
-    pattern=(
-        rf'(?<!{_WORD_NEIGHBOR})(?!{_SPACED_LETTER}*\p{{Ll}}\p{{Lu}})'
-        rf"{_SPACED_LETTER}(?:{_SPACED_LETTER}|['\u2019-](?={_SPACED_LETTER}))*{_SPACED_LETTER}"
-        rf'(?!{_WORD_NEIGHBOR})'
-    ),
-    gap=regex.compile(rf'(?:\s+(?:{_SPACED_LETTER}\s+)*)?', regex.VERSION1),
-)
-# A letter of a script set without spaces counts on its own, and weighs half a word.
-# So does a punctuation mark only some scripts use, such as the ideographic comma, which marks text as theirs.
-# Its letters run on through its punctuation, which parts its clauses with no space.
-CHARACTER = CountingUnit(
-    'characters',
-    weight=1,
-    pattern=rf'[\p{{L}}&&{_UNSPACED}]|[\p{{P}}--[\p{{Script_Extensions=Zyyy}}\p{{Script_Extensions=Zinh}}]]',
-    gap=regex.compile(r'[\s\p{P}]*'),
-)
-# Each unit a text is counted in, the one a match could be taken for first.
-COUNTING_UNITS = (CHARACTER, WORD)
-
-_CHARACTER_UNIT = regex.compile(CHARACTER.pattern, regex.VERSION1)
+# A match's group names the unit it is.
 _WRITTEN_UNIT = regex.compile(
     '|'.join(f'(?P<unit{index}>{unit.pattern})' for index, unit in enumerate(COUNTING_UNITS)), regex.VERSION1
 )
@@ -81,9 +36,9 @@ class WrittenUnit:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ProseLanguage:
-    """A language a project writes its prose in, by its BCP 47 tag, with the ISO 15924 script it is written in.
+    """A language a project writes its prose in, by its BCP 47 tag and ISO 15924 script.
 
-    It knows text by its script alone, so it tells English from Russian, but not English from French.
+    It tells languages apart by script, so English from Russian, but not English from French.
     It raises ValueError for a script Unicode does not define.
     """
 
@@ -95,10 +50,10 @@ class ProseLanguage:
 
     @classmethod
     def from_tag(cls, tag: str) -> typing.Self:
-        """The language a BCP 47 tag names, written in the script the tag names, or in the one CLDR finds likely.
+        """The language a BCP 47 tag names, in the script the tag names or the one CLDR finds likely.
 
-        A script code Unicode does not define, such as the variant Aran, gives way to the language's own script.
-        It raises ValueError for a tag that is not BCP 47, that names no language, or whose script is unknown.
+        A script Unicode does not define, such as Aran, gives way to the language's own.
+        It raises ValueError for a tag it cannot read.
         """
         if not langcodes.tag_is_valid(tag):
             raise ValueError(f'{tag!r} is not a BCP 47 language tag, such as en, ja, or pt-BR')
@@ -125,18 +80,8 @@ class ProseLanguage:
         )
 
 
-def word_count(text: str) -> int:
-    """How many words a text runs to, as its spaces part them.
-
-    A stretch of a script set without spaces counts as the words its characters weigh as.
-    """
-    return sum(
-        max(1, -(-len(_CHARACTER_UNIT.findall(token)) * CHARACTER.weight // WORD.weight)) for token in text.split()
-    )
-
-
 def longest_foreign_run(text: str, units: tuple[WrittenUnit, ...], counting_unit: CountingUnit) -> int:
-    """The most foreign units of one kind in a row, as a phrase or a clause in another language runs."""
+    """The most foreign units of one kind in a row."""
     longest = run = 0
     previous: WrittenUnit | None = None
     for unit in units:
@@ -168,7 +113,7 @@ def _is_known(script: str) -> bool:
     return True
 
 
-# CLDR finds a script likely only for a language it knows, and langcodes falls back to Latin for any other.
+# Only a language CLDR knows has a likely script, since langcodes falls back to Latin for any other.
 def _likely_script(language: str | None) -> str | None:
     if language not in langcodes.data_dicts.LIKELY_SUBTAGS:
         return None

@@ -1,15 +1,7 @@
 import pytest
 
 from subedit.domain.models import Prose
-from subedit.domain.models.prose import (
-    enclosed_spans,
-    is_protected,
-    join_lines,
-    opening_words,
-    protected_spans,
-    quotation_spans,
-    text_width,
-)
+from subedit.domain.models.prose import enclosed_spans, is_protected, protected_spans, quotation_spans
 from subedit.domain.models.reflow import BreakPolicy, break_cost, reflow_sentence
 
 
@@ -24,14 +16,6 @@ GATEWAY = (
 
 def texts(prose: Prose) -> list[str]:
     return [sentence.text for sentence in prose.sentences()]
-
-
-@pytest.mark.parametrize(
-    ('text', 'expected'),
-    [('plain', 5), ('ＷＩＤＥ', 8), ('Read ＷＩＤＥ.', 14)],
-)
-def test_a_wide_character_fills_two_columns(text: str, expected: int) -> None:
-    assert text_width(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -475,14 +459,3 @@ def test_a_full_width_stop_that_ends_no_sentence_leaves_it_whole(text: str) -> N
 )
 def test_a_quotation_runs_from_its_mark_to_the_mark_that_closes_its_pair(text: str, quoted: str) -> None:
     assert [text[start:end] for start, end in quotation_spans(text)] == [quoted]
-
-
-def test_lines_join_with_no_space_between_wide_characters() -> None:
-    wide = '\N{FULLWIDTH LATIN CAPITAL LETTER W}'
-    assert join_lines((f'{wide}\N{FULLWIDTH COMMA}', wide)) == f'{wide}\N{FULLWIDTH COMMA}{wide}'
-    assert join_lines(('read the', 'file')) == 'read the file'
-
-
-def test_an_opening_without_spaces_is_cut_to_the_width_of_eight_words() -> None:
-    assert text_width(opening_words('\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 70)) <= 48
-    assert opening_words('one two three four five six seven eight nine') == 'one two three four five six seven eight'

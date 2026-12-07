@@ -1,9 +1,7 @@
 import dataclasses
-import functools
-import unicodedata
 
-from .prose import Sentence, enclosed_spans, is_wide, join_lines, line_starts, text_width
-from .prose_language import word_count
+from .characters import is_comma, is_wide, join_lines, line_starts, text_width
+from .prose import Sentence, enclosed_spans
 from .word_classes import (
     APPOSITION_MARKERS,
     ARTICLES,
@@ -13,6 +11,7 @@ from .word_classes import (
     RELATIVE_PRONOUNS,
     SUBORDINATING_CONJUNCTIONS,
 )
+from .words import word_count
 
 
 # Words that open a clause, so a comma before one is where a sentence divides in meaning.
@@ -144,18 +143,35 @@ def strands_stub(lines: tuple[str, ...], stub_floor: int) -> bool:
 def comma_breaks(sentence: str) -> tuple[int, ...]:
     """Offsets just past each comma that ends a clause, which are the only places a sentence may break.
 
-    A comma is any character Unicode names one, in any script or width, such as the comma or the ideographic comma.
-    One takes a space after it, unless it is full width, as a comma in text set without spaces is.
+    A comma of any script counts, with a space after it unless it is full width.
     A comma inside brackets or a code span separates items of one phrase, so a break there splits the phrase.
     """
     enclosed = enclosed_spans(sentence)
     return tuple(
         offset + 1
         for offset, character in enumerate(sentence[:-1])
-        if _is_comma(character)
+        if is_comma(character)
         and (is_wide(character) or sentence[offset + 1].isspace())
         and not any(start < offset < end for start, end in enclosed)
     )
+
+
+def serial_item_words(sentence: str) -> tuple[int, ...]:
+    """How many words each piece that may be an item of a serial list runs to, as in "a parser, a linter, and a fixer".
+
+    These are the pieces reflow weighs as items, whatever their length, which the project's item limit then decides.
+    """
+    pieces = _comma_pieces(sentence)
+    items = sorted(
+        {
+            item
+            for closer in range(2, len(pieces))
+            if _closes_a_run(pieces[closer])
+            for item in _run_items(pieces, closer)
+            if _may_read_as_item(pieces, item)
+        }
+    )
+    return tuple(word_count(pieces[item]) for item in items)
 
 
 def _comma_pieces(sentence: str) -> tuple[str, ...]:
@@ -218,24 +234,6 @@ def _best_layout(
                 best[start] = candidate
     found = best[0]
     return None if found is None else found[1]
-
-
-def serial_item_words(sentence: str) -> tuple[int, ...]:
-    """How many words each piece that may be an item of a serial list runs to, as in "a parser, a linter, and a fixer".
-
-    These are the pieces reflow weighs as items, whatever their length, which the project's item limit then decides.
-    """
-    pieces = _comma_pieces(sentence)
-    items = sorted(
-        {
-            item
-            for closer in range(2, len(pieces))
-            if _closes_a_run(pieces[closer])
-            for item in _run_items(pieces, closer)
-            if _may_read_as_item(pieces, item)
-        }
-    )
-    return tuple(word_count(pieces[item]) for item in items)
 
 
 def _splits_a_list(pieces: tuple[str, ...], index: int, item_words: int) -> bool:
@@ -339,8 +337,3 @@ def _fits(lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
 # Where each line but the last ends in the text join_lines makes of the lines.
 def _line_ends(lines: tuple[str, ...]) -> tuple[int, ...]:
     return tuple(start + len(line) for start, line in zip(line_starts(lines), lines[:-1], strict=False))
-
-
-@functools.cache
-def _is_comma(character: str) -> bool:
-    return unicodedata.category(character) == 'Po' and unicodedata.name(character, '').endswith('COMMA')

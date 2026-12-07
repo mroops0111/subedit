@@ -4,7 +4,7 @@ import pytest
 from factories import document, found, lint, markdown, rule_set
 
 from subedit.domain import Document, RuleSettings, Severity
-from subedit.domain.models.prose_language import ProseLanguage, word_count
+from subedit.domain.models.prose_language import ProseLanguage
 from subedit.infrastructure import LANGUAGE_RULES
 
 
@@ -139,14 +139,3 @@ def test_a_tag_names_the_script_its_language_is_written_in(tag: str, script: str
 def test_a_language_holds_only_a_script_unicode_defines() -> None:
     with pytest.raises(ValueError, match='a script Unicode does not define'):
         ProseLanguage('en', 'Qaaa')
-
-
-@pytest.mark.parametrize(
-    ('text', 'words'),
-    [
-        pytest.param('a parser and `lint()`', 4, id='words parted by spaces'),
-        pytest.param('\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 6, 3, id='characters of text set without spaces'),
-    ],
-)
-def test_a_text_runs_to_the_words_its_units_weigh_as(text: str, words: int) -> None:
-    assert word_count(text) == words

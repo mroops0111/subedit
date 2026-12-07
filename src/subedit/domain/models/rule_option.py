@@ -3,7 +3,7 @@ import dataclasses
 import enum
 import typing
 
-from .prose import words_pattern
+from .words import words_pattern
 
 
 # Markdown and HTML number headings from one to six.
@@ -18,7 +18,7 @@ class RuleOption(abc.ABC, typing.Generic[OptionT]):
 
     name: str
     default: OptionT
-    # The names it went by before, which a config still written with one is told to move from.
+    # Names it went by before, which a config still using one is told to rename.
     former_names: tuple[str, ...] = dataclasses.field(default=(), kw_only=True)
 
     @abc.abstractmethod

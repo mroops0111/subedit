@@ -2,9 +2,10 @@ import abc
 import dataclasses
 import typing
 
+from .characters import join_lines, text_width
 from .line_layout import LineLayout, PrefixedLine
 from .position import SourceRange
-from .prose import LIST_MARKER, Prose, ProseMarkup, join_lines, text_width
+from .prose import LIST_MARKER, Prose, ProseMarkup
 from .prose_unit import ProseLine, ProseUnit
 from .reflow import (
     BreakPolicy,
@@ -224,7 +225,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 follows_blank = True
             if not current_lines:
                 continue
-            # Lines laid out by hand that run on with no blank between them, such as a list under a tree, stay as one.
+            # Hand-laid lines with no blank between them stay one paragraph.
             if paragraphs and segment.is_literal and paragraphs[-1][1] and not follows_blank:
                 paragraphs[-1] = (paragraphs[-1][0] + tuple(current_lines), True, paragraphs[-1][2])
             else:

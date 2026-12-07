@@ -1,8 +1,8 @@
 import abc
 import dataclasses
 
+from .characters import text_width
 from .position import SourceRange
-from .prose import text_width
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

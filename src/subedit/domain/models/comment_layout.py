@@ -1,7 +1,7 @@
 import dataclasses
 
+from .characters import text_width
 from .line_layout import LineLayout, PrefixedLine
-from .prose import text_width
 
 
 class QuotedDocLayout(LineLayout):

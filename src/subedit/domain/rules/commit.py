@@ -1,11 +1,11 @@
 import re
 import typing
 
+from ..models.characters import text_width
 from ..models.commit_message import CommitSubject
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
 from ..models.measurement import Measurement
 from ..models.position import SourceRange
-from ..models.prose import text_width
 from ..models.rule_option import ChoiceOption, CountOption, CountRole, WordsOption
 from ..models.text import TextEdit
 from ..ports.rule import MeasuredRule, Rule, RuleContext

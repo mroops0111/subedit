@@ -3,8 +3,9 @@ import enum
 import itertools
 import re
 
+from .characters import line_joiner
 from .position import SourceRange
-from .prose import Prose, line_joiner
+from .prose import Prose
 from .prose_unit import ProseLine, ProseUnit
 from .text import TextEdit
 

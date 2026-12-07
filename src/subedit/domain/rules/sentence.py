@@ -1,9 +1,9 @@
 import typing
 
-from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
+from ..models.characters import text_width
+from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity, opening_words
 from ..models.laid_out_prose import LaidOutProse
 from ..models.measurement import Measurement
-from ..models.prose import opening_words, text_width
 from ..models.reflow import BreakPolicy, reflow_sentence, serial_item_words
 from ..models.rule_option import CountOption, CountRole
 from ..ports.rule import MeasuredRule, Rule, RuleContext
@@ -13,11 +13,6 @@ _MIN_LINE_WIDTH = CountOption('min-line-width', 24, CountRole.MINIMUM, former_na
 # A piece this short between two commas may be a list item.
 _MAX_ITEM_WORDS = CountOption('max-item-words', 3, CountRole.THRESHOLD)
 _BRACKET_NOTE = 'A comma inside brackets or a code span separates items, so it is no place to break. '
-
-
-def is_summary(unit: LaidOutProse, index: int) -> bool:
-    """Whether a sentence is the text's one-line summary, which reflow never breaks."""
-    return index == 0 and unit.has_summary_line
 
 
 def break_policy(context: RuleContext) -> BreakPolicy:
@@ -84,7 +79,7 @@ class UnbreakableSentenceRule(Rule[LaidOutProse]):
             return
         sentences = _budgeted_sentences(unit, context)
         for index, (sentence, budget) in enumerate(sentences):
-            if is_summary(unit, index):
+            if _is_summary(unit, index):
                 # A summary with nothing after it closes on its own line, so the quotes share its budget.
                 closing = text_width(unit.closing()) if len(sentences) == 1 else 0
                 message = self._summary_message(sentence, budget - closing, unit.layout.summary_convention)
@@ -164,7 +159,7 @@ def _shortest_lines(unit: LaidOutProse, context: RuleContext) -> typing.Iterator
         return
     policy = break_policy(context)
     for index, (sentence, budget) in enumerate(_budgeted_sentences(unit, context)):
-        if is_summary(unit, index):
+        if _is_summary(unit, index):
             continue
         split_pieces = reflow_sentence(sentence, budget, policy)
         if len(split_pieces) >= 2:
@@ -181,3 +176,8 @@ def _budgeted_sentences(unit: LaidOutProse, context: RuleContext) -> tuple[tuple
         (sentence, unit.text_budget(context.rule_set.line_width, first_line=index == 0))
         for index, sentence in enumerate(_prose_sentences(unit, context))
     )
+
+
+# The text's one-line summary is a sentence reflow never breaks.
+def _is_summary(unit: LaidOutProse, index: int) -> bool:
+    return index == 0 and unit.has_summary_line
