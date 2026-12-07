@@ -407,7 +407,7 @@ In `pyproject.toml`, the same keys sit under `[tool.subedit]`, `[tool.subedit.ru
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `line-width` | Integer | Each surface's own, below | The column a line laid out against a width must fit, counting indent and delimiter |
-| `exclude` | List of globs | `[]` | Paths a directory walk skips, relative to the config file |
+| `exclude` | List of globs | `[]` | Paths a directory walk skips, relative to the config file, as [Templates](#templates) reads a glob |
 | `abbreviations` | List of strings | `[]` | Abbreviations whose period ends no sentence, each written with its period and its case, such as `"Dept."` |
 | `prose-language` | A BCP 47 tag, such as `en` or `ja` | None | The language the prose is written in, which `foreign-language-sentence` checks |
 
@@ -433,6 +433,8 @@ A surface's own width applies unless the project sets one. A width chosen for co
 #### Templates
 
 A project shapes each kind of Markdown document it keeps, such as a decision record or a release note, with a template under `[templates.<name>]`. The template binds to the files its `paths` match, relative to the config file, and lists the sections each holds in order. A file that two templates match stops subedit with an error, so each file has one shape.
+
+A glob reads a path as a `.gitignore` file does. A `*` or a `?` stays inside one folder, and `**` spans any number of them. A glob with no slash, such as `*.md`, names a file at any depth, and one that opens with a slash, such as `/README.md`, only at the root. So `docs/*.md` leaves out `docs/adr/0001.md`, which `docs/**/*.md` takes in.
 
 ```toml
 [templates.adr]
@@ -465,7 +467,7 @@ The [rule reference](docs/rules.md#templates) lists the rules that check a docum
 
 ### Rules
 
-`subedit` ships 29 native rules, a bundled Vale style of 5 rules, and AutoCorrect. Every rule is set by name under `[rules]` to `"error"`, `"warning"`, or `"off"`, or for one surface under `[surfaces.<name>.rules]`, and its fix kind follows [Fix Kinds](#fix-kinds).
+`subedit` ships 30 native rules, a bundled Vale style of 5 rules, and AutoCorrect. Every rule is set by name under `[rules]` to `"error"`, `"warning"`, or `"off"`, or for one surface under `[surfaces.<name>.rules]`, and its fix kind follows [Fix Kinds](#fix-kinds).
 
 The surfaces share one house style, and differ where their forms differ. A comment and a commit message are laid out against a width, while Markdown has none and is built from paragraphs and headings. A comment sits beside the code it explains, and a commit message tells a change.
 

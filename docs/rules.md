@@ -1,6 +1,6 @@
 # Rules
 
-`subedit` ships 29 native rules, a bundled Vale style of 5 rules, and AutoCorrect. This page lists every rule by the concern it holds, and the [README](../README.md#rules) compares how the surfaces differ.
+`subedit` ships 30 native rules, a bundled Vale style of 5 rules, and AutoCorrect. This page lists every rule by the concern it holds, and the [README](../README.md#rules) compares how the surfaces differ.
 
 The Surfaces column names what each rule reads, by the names a project writes under `[surfaces]`. A rule is set for every surface by name under `[rules]`, to `"error"`, `"warning"`, or `"off"`, as in `"subedit.DateRef" = "off"`. It is set for one surface alone under `[surfaces.<name>.rules]`, as the [README](../README.md#configuration) shows. An error fails `check` and stops an agent, while a warning is shown as advice. The fix kind states who resolves a finding, as [Fix Kinds](../README.md#fix-kinds) describes.
 
@@ -110,10 +110,10 @@ These rules check a Markdown document against the template its project binds to 
 | --- | --- | --- | --- | --- | --- |
 | `missing-section` | A section the template lists that the document leaves out, unless the template marks it optional | `markdown` | Rewrite | `error` | None |
 | `unexpected-section` | A section the template does not list, unless it sets `strict = false`, or one the document holds twice | `markdown` | Rewrite | `error` | None |
-| `section-out-of-order` | A section that comes after one the template lists below it | `markdown` | Rewrite | `error` | None |
+| `section-out-of-order` | A section out of the order the template lists, leaving in place the longest run already in order | `markdown` | Rewrite | `error` | None |
 | `missing-section-content` | A section that lacks a kind of block the template asks it for, such as a table | `markdown` | Rewrite | `error` | None |
 
-The first level 1 heading titles the document, so the template's sections are its level 2 headings, and each one's subsections a level below. A title matches whatever its case. A section that lists no subsections leaves its own free, so only a section that lists some has them checked. A finding on a missing section passes on the section's `hint`, so an agent knows what to write. A section's content is what it holds before its first subsection, and a paragraph of words around an image counts as both. A project that allows sections its template does not list switches `unexpected-section` off.
+The first level 1 heading titles the document, so the template's sections are its level 2 headings, and each one's subsections a level below. A later level 1 heading opens a section the template has to list. A title matches whatever its case, its closing number signs, and its emphasis or code markup. A section that lists no subsections leaves its own free, so only a section that lists some has them checked. A finding on a missing section passes on the section's `hint`, so an agent knows what to write. A section's content is what it holds before its first subsection, and a paragraph of words around an image counts as both. An image inside a link or an HTML `img` tag counts as an image, and HTML holding words counts as a paragraph. A template or a section that allows sections it does not list sets `strict = false`, which still reports a section written twice. With `--since`, a finding on the document as a whole is reported when the baseline lacked it, wherever it sits.
 
 ## Titles
 

@@ -8,7 +8,7 @@ from ..domain.models.prose_map import ProseMap
 from ..domain.models.prose_unit import ProseUnit
 from ..domain.models.rule_set import RuleSet
 from ..domain.ports import SourceParser
-from ..domain.ports.rule import Rule, RuleContext
+from ..domain.ports.rule import DocumentRule, Rule, RuleContext
 
 
 class RuleEngine:
@@ -33,7 +33,8 @@ class RuleEngine:
         diagnostics: list[Diagnostic] = []
         for rule in enabled_rules:
             read_units = tuple(unit for unit in units if rule.reads(unit))
-            if not read_units:
+            # A rule on the document as a whole has something to say of one with no prose, such as an empty stub.
+            if not read_units and not isinstance(rule, DocumentRule):
                 continue
             for diagnostic in rule.check_document(read_units, context):
                 diagnostics.append(self._with_severity(diagnostic, rule, rule_set))

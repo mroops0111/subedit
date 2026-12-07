@@ -1,6 +1,7 @@
 import dataclasses
-import fnmatch
+import functools
 import pathlib
+import re
 import tomllib
 import typing
 
@@ -9,6 +10,7 @@ from ...domain.models.file_type import FileType
 from ...domain.models.markdown_template import MarkdownTemplate
 from ...domain.models.prose_language import ProseLanguage
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
+from ..parsers.markdown_parser import MARKDOWN
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
 
@@ -88,8 +90,10 @@ class TomlConfigSource:
         return config_path.parent if config_path else pathlib.Path.cwd()
 
     # A file two templates match would be shaped two ways, which the project has to settle.
+    # A template shapes Markdown, so a file of any other type is bound to none, whatever the paths match.
     def _template_for(self, config_file: ConfigFile, path: str) -> MarkdownTemplate | None:
-        if not config_file.templates:
+        file_type = self._file_type_for(path)
+        if not config_file.templates or file_type is None or file_type.language_id != MARKDOWN.language_id:
             return None
         target = pathlib.Path(path)
         names = [
@@ -283,7 +287,38 @@ def _matches(target: pathlib.Path, root: pathlib.Path, patterns: tuple[str, ...]
         relative = target.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         relative = target.resolve().as_posix()
-    return any(fnmatch.fnmatch(relative, pattern) for pattern in patterns)
+    return any(_path_pattern(pattern).fullmatch(relative) for pattern in patterns)
+
+
+# As in a .gitignore file, * and ? stay inside one folder while ** spans any number of them.
+# A pattern without a slash names a file at any depth, and one that opens with a slash only at the root.
+@functools.cache
+def _path_pattern(pattern: str) -> re.Pattern[str]:
+    anchored = '/' in pattern.rstrip('/')
+    pattern = pattern.removeprefix('/')
+    parts: list[str] = [] if anchored else ['(?:.*/)?']
+    index = 0
+    while index < len(pattern):
+        if pattern.startswith('**/', index):
+            parts.append('(?:.*/)?')
+            index += 3
+        elif pattern.startswith('**', index):
+            parts.append('.*')
+            index += 2
+        elif pattern[index] == '*':
+            parts.append('[^/]*')
+            index += 1
+        elif pattern[index] == '?':
+            parts.append('[^/]')
+            index += 1
+        elif pattern[index] == '[' and (close := pattern.find(']', index + 2)) != -1:
+            body = pattern[index + 1 : close]
+            parts.append('[' + ('^' + body[1:] if body.startswith('!') else body).replace('\\', '\\\\') + ']')
+            index = close + 1
+        else:
+            parts.append(re.escape(pattern[index]))
+            index += 1
+    return re.compile(''.join(parts))
 
 
 def _stamp(path: pathlib.Path) -> _FileStamp:

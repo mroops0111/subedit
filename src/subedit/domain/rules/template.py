@@ -73,11 +73,15 @@ class SectionOutOfOrderRule(DocumentRule[MarkdownBlock]):
         outline = _outline(units, context)
         if outline is None:
             return
-        for heading, later in outline.out_of_order:
+        for misplaced in outline.out_of_order:
+            place, move = ('after', 'below') if misplaced.after else ('before', 'above')
             yield Diagnostic(
                 rule_id=self.metadata.rule_id,
-                range=heading.range,
-                message=f'The {_name(context)} template lists {heading.text} before {later.title}, so move it up.',
+                range=misplaced.heading.range,
+                message=(
+                    f'The {_name(context)} template lists {misplaced.heading.text} {place} '
+                    f'{misplaced.neighbor.title}, so move it {move} that section.'
+                ),
                 fix=Fix.rewrite(),
             )
 

@@ -1,4 +1,5 @@
 import dataclasses
+import re
 
 import tree_sitter_markdown
 from tree_sitter import Language, Node, Parser
@@ -17,6 +18,16 @@ MARKDOWN = FileType('markdown', frozenset({'.md', '.markdown'}), '.md', 'markdow
 _MARKDOWN_LANGUAGE = Language(tree_sitter_markdown.language())
 _INLINE_LANGUAGE = Language(tree_sitter_markdown.inline_language())
 _HEADINGS = frozenset({'atx_heading', 'setext_heading'})
+
+# A closing run of number signs, which a space sets apart from the heading's text unless the text is the run alone.
+_CLOSING_SEQUENCE = re.compile(rb'(?:^|[ \t]+)#+[ \t]*$')
+
+# What is left of a link or an emphasis once the image inside it is taken out, and the HTML around a block's words.
+_MARKUP_LEFT_BY_IMAGES = re.compile(rb'\[\s*\]\([^)]*\)|[*_~\[\]]')
+_HTML_COMMENT = re.compile(rb'<!--.*?-->', re.DOTALL)
+_HTML_TAG = re.compile(rb'<[^>]*>')
+_HTML_IMAGE = re.compile(rb'<img\b', re.IGNORECASE)
+
 # What each block a section holds counts as, where a paragraph counts by its inline content instead.
 _CONTENT_BY_NODE = {
     'list': MarkdownContent.LIST,
@@ -127,7 +138,10 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
 
     def _build_block(self, node: Node, source_bytes: bytes, context: '_Context') -> MarkdownBlock | None:
         inline = self._inline_of(node)
-        if inline is None or inline.start_byte == inline.end_byte:
+        if inline is None:
+            return None
+        end = _text_end(node, inline, source_bytes)
+        if inline.start_byte == end:
             return None
         if node.type in _HEADINGS:
             kind, level = MarkdownBlockKind.HEADING, self._heading_level(node)
@@ -135,9 +149,9 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
             kind, level = MarkdownBlockKind.PARAGRAPH, 0
         parent = node.parent
         return MarkdownBlock(
-            range=SourceRange(inline.start_byte, inline.end_byte),
+            range=SourceRange(inline.start_byte, end),
             kind=kind,
-            lines=self._split_lines(inline, source_bytes),
+            lines=self._split_lines(inline, end, source_bytes),
             level=level,
             list_depth=context.list_depth,
             opens_item=parent is not None and parent.type == 'list_item' and self._first_block(parent) == node,
@@ -176,23 +190,26 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
         while sibling is not None and sibling.type != 'section' and sibling.type not in _HEADINGS:
             if sibling.type == 'paragraph':
                 content.extend(self._paragraph_content(sibling, source_bytes))
+            elif sibling.type == 'html_block':
+                content.extend(_html_content(source_bytes[sibling.start_byte : sibling.end_byte]))
             elif sibling.type in _CONTENT_BY_NODE:
                 content.append(_CONTENT_BY_NODE[sibling.type])
             sibling = sibling.next_named_sibling
         return tuple(content)
 
     # A paragraph of images alone shows images, and one with words around them reads as prose that also shows one.
+    # An image may sit inside a link or an emphasis, which adds no words of its own.
     def _paragraph_content(self, paragraph: Node, source_bytes: bytes) -> tuple[MarkdownContent, ...]:
         inline = self._inline_of(paragraph)
         if inline is None:
             return ()
         text = source_bytes[inline.start_byte : inline.end_byte]
-        tree = Parser(_INLINE_LANGUAGE).parse(text)
-        images = [child for child in tree.root_node.children if child.type == 'image']
+        images = _images_in(Parser(_INLINE_LANGUAGE).parse(text).root_node)
         remainder = bytearray(text)
         for image in images:
             remainder[image.start_byte : image.end_byte] = b' ' * (image.end_byte - image.start_byte)
-        content = (MarkdownContent.PARAGRAPH,) if remainder.strip() else ()
+        words = _MARKUP_LEFT_BY_IMAGES.sub(b'', bytes(remainder)).strip()
+        content = (MarkdownContent.PARAGRAPH,) if words else ()
         return content + ((MarkdownContent.IMAGE,) if images else ())
 
     def _inline_of(self, node: Node) -> Node | None:
@@ -215,7 +232,7 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
                 return 2
         return 0
 
-    def _split_lines(self, inline: Node, source_bytes: bytes) -> tuple[MarkdownLine, ...]:
+    def _split_lines(self, inline: Node, end: int, source_bytes: bytes) -> tuple[MarkdownLine, ...]:
         # Inside a list item or a block quote,
         # each later line opens with a continuation node holding its indent or marker.
         prefix_ends: dict[int, int] = {}
@@ -226,9 +243,9 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
         lines: list[MarkdownLine] = []
         line_start = inline.start_byte
         row = _row(source_bytes, inline.start_byte)
-        while line_start <= inline.end_byte:
-            newline = source_bytes.find(b'\n', line_start, inline.end_byte)
-            line_end = inline.end_byte if newline == -1 else newline
+        while line_start <= end:
+            newline = source_bytes.find(b'\n', line_start, end)
+            line_end = end if newline == -1 else newline
             text_start = line_start
             if lines:
                 text_start = prefix_ends.get(row, line_start)
@@ -271,3 +288,29 @@ def _row(source_bytes: bytes, offset: int) -> int:
 
 def _column(source_bytes: bytes, offset: int) -> int:
     return offset - (source_bytes.rfind(b'\n', 0, offset) + 1)
+
+
+def _images_in(node: Node) -> list[Node]:
+    if node.type == 'image':
+        return [node]
+    return [image for child in node.children for image in _images_in(child)]
+
+
+# An HTML block reads as a sentence where it holds text, such as a summary,
+# and shows an image where it holds an img tag.
+def _html_content(html: bytes) -> tuple[MarkdownContent, ...]:
+    html = _HTML_COMMENT.sub(b'', html)
+    words = _HTML_TAG.sub(b'', html).replace(b'&nbsp;', b' ').strip()
+    content = (MarkdownContent.PARAGRAPH,) if words else ()
+    return content + ((MarkdownContent.IMAGE,) if _HTML_IMAGE.search(html) else ())
+
+
+# The grammar leaves an ATX heading's closing run of number signs, as in ## Context ##, inside its text,
+# though CommonMark counts it as markup when a space sets it apart.
+def _text_end(node: Node, inline: Node, source_bytes: bytes) -> int:
+    if node.type != 'atx_heading':
+        return inline.end_byte
+    closing = _CLOSING_SEQUENCE.search(source_bytes[inline.start_byte : inline.end_byte])
+    if closing is None:
+        return inline.end_byte
+    return inline.start_byte + closing.start()

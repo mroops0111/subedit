@@ -1,3 +1,4 @@
+import collections
 import dataclasses
 
 from ..domain.models.diagnostic import Diagnostic, Report
@@ -34,7 +35,12 @@ class ReportAggregator:
             report = report.merged_with(Report(mapped, embedded_report.unavailable_sources))
         if document.baseline is None:
             return report
-        return _within_change(report, inspection.prose_map, document.baseline.changed_ranges(document.text))
+        earlier = dataclasses.replace(document, text=document.baseline.text, baseline=None)
+        earlier_report = self._linter.inspect(earlier, rule_set, fragment=fragment).report
+        changed_lines = document.baseline.changed_ranges(document.text)
+        return _within_change(
+            report, inspection.prose_map, changed_lines, _new_since(inspection.report, earlier_report)
+        )
 
     def _external_report(self, document: Document, prose_map: ProseMap, rule_set: RuleSet) -> Report:
         # A checker keeps only what it finds in prose, so a file with none, such as a lock file, skips them all.
@@ -63,13 +69,32 @@ class ReportAggregator:
 
 # A change to one line of a unit reflows the whole unit, so a unit the change touches is read whole.
 # A finding outside every unit, such as in a code block a Markdown file embeds, is kept where its own lines changed.
-def _within_change(report: Report, prose_map: ProseMap, changed_lines: tuple[SourceRange, ...]) -> Report:
+# A finding on the document as a whole, such as a section the change removed, sits on a line the change left alone,
+# so one the baseline did not have is kept wherever it sits.
+def _within_change(
+    report: Report, prose_map: ProseMap, changed_lines: tuple[SourceRange, ...], new: tuple[Diagnostic, ...]
+) -> Report:
     touched = tuple(unit for unit in prose_map.prose if any(unit.overlaps(line) for line in changed_lines))
     regions = touched + changed_lines
     kept = tuple(
-        diagnostic for diagnostic in report.diagnostics if any(_reaches(diagnostic.range, region) for region in regions)
+        diagnostic
+        for diagnostic in report.diagnostics
+        if any(_reaches(diagnostic.range, region) for region in regions) or any(diagnostic is item for item in new)
     )
     return dataclasses.replace(report, diagnostics=kept)
+
+
+# A native finding is known by what it says rather than where, since a change above it moves it.
+def _new_since(report: Report, earlier_report: Report) -> tuple[Diagnostic, ...]:
+    earlier = collections.Counter((item.rule_id, item.message) for item in earlier_report.diagnostics)
+    new: list[Diagnostic] = []
+    for diagnostic in report.diagnostics:
+        identity = (diagnostic.rule_id, diagnostic.message)
+        if earlier[identity] > 0:
+            earlier[identity] -= 1
+        else:
+            new.append(diagnostic)
+    return tuple(new)
 
 
 def _reaches(found: SourceRange, region: SourceRange) -> bool:

@@ -4,7 +4,7 @@ import pytest
 from factories import lint, markdown, rule_ids
 from factories import rule_set as enabling
 
-from subedit.domain import Diagnostic, RuleSet
+from subedit.domain import Baseline, Diagnostic, Document, RuleSet
 from subedit.domain.models.markdown import MarkdownContent
 from subedit.domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from subedit.infrastructure import MARKDOWN_RULES, TEMPLATE_RULES
@@ -48,6 +48,10 @@ def findings(text: str, rules: RuleSet | None = None) -> list[Diagnostic]:
 
 def found_ids(text: str, rules: RuleSet | None = None) -> list[str]:
     return [item.rule_id for item in findings(text, rules)]
+
+
+def found_ids_of(document: Document) -> list[str]:
+    return [item.rule_id for item in lint(document, templated(), RULES).diagnostics if item.rule_id in SHAPE_RULE_IDS]
 
 
 def test_a_document_that_follows_its_template_passes() -> None:
@@ -113,15 +117,55 @@ def test_sections_out_of_order_are_reported_at_the_one_out_of_place() -> None:
     swapped = COMPLETE.replace('## Context\n\nWe need one store.\n\n', '') + '\n## Context\n\nWe need one store.\n'
     out_of_order = findings(swapped)
     assert [item.rule_id for item in out_of_order] == ['section-out-of-order']
-    assert 'Context before Consequences' in out_of_order[0].message
+    assert 'Context before Decision, so move it above' in out_of_order[0].message
+
+
+def test_a_section_put_first_by_mistake_is_the_only_one_reported() -> None:
+    template = MarkdownTemplate('steps', tuple(TemplateSection(title) for title in 'ABCDE'))
+    text = '# Steps\n\nLead.\n\n' + ''.join(f'## {title}\n\nText.\n\n' for title in 'EABCD')
+    out_of_order = findings(text, templated(template))
+    assert [item.message for item in out_of_order] == [
+        'The steps template lists E after D, so move it below that section.'
+    ]
+
+
+def test_a_later_level_1_heading_is_a_section_the_template_has_to_list() -> None:
+    assert found_ids(COMPLETE + '\n# Appendix\n\nMore.\n') == ['unexpected-section']
 
 
 def test_a_template_that_lists_no_sections_leaves_them_free() -> None:
     assert findings(COMPLETE, templated(MarkdownTemplate('notes', ()))) == []
 
 
-def test_titles_match_whatever_their_case() -> None:
-    assert findings(COMPLETE.replace('## Context', '## context')) == []
+@pytest.mark.parametrize(
+    'heading',
+    [
+        pytest.param('## context', id='case'),
+        pytest.param('## Context ##', id='closing number signs'),
+        pytest.param('## **Context**', id='emphasis'),
+        pytest.param('## `Context`', id='code'),
+    ],
+)
+def test_titles_match_whatever_their_case_and_markup(heading: str) -> None:
+    assert findings(COMPLETE.replace('## Context', heading)) == []
+
+
+def test_an_empty_document_misses_every_section() -> None:
+    assert found_ids('') == ['missing-section'] * 3
+
+
+def test_a_section_removed_since_the_baseline_is_reported_though_no_line_near_it_changed() -> None:
+    removed = COMPLETE.replace('## Context\n\nWe need one store.\n\n', '')
+    changed = dataclasses.replace(markdown(removed), baseline=Baseline(COMPLETE))
+    assert found_ids_of(changed) == ['missing-section']
+
+
+def test_a_section_missing_from_the_baseline_too_is_not_the_change_s() -> None:
+    removed = COMPLETE.replace('## Context\n\nWe need one store.\n\n', '')
+    edited = dataclasses.replace(
+        markdown(removed.replace('We run backups.', 'We run nightly backups.')), baseline=Baseline(removed)
+    )
+    assert found_ids_of(edited) == []
 
 
 def test_a_section_lacking_the_content_it_asks_for_is_reported() -> None:
@@ -135,6 +179,9 @@ def test_a_section_lacking_the_content_it_asks_for_is_reported() -> None:
     ('block', 'content'),
     [
         pytest.param('- one\n- two\n', MarkdownContent.LIST, id='list'),
+        pytest.param('[![Diagram](diagram.png)](diagram.png)\n', MarkdownContent.IMAGE, id='image in a link'),
+        pytest.param('**![Diagram](diagram.png)**\n', MarkdownContent.IMAGE, id='image in emphasis'),
+        pytest.param('<img src="diagram.png" width="400">\n', MarkdownContent.IMAGE, id='image in HTML'),
         pytest.param('```sh\nmake\n```\n', MarkdownContent.CODE, id='code'),
         pytest.param('> Quoted.\n', MarkdownContent.QUOTE, id='quote'),
         pytest.param('![Diagram](diagram.png)\n', MarkdownContent.IMAGE, id='image'),

@@ -315,6 +315,12 @@ def test_a_heading_straight_into_a_block_needs_a_lead_sentence(block: str) -> No
     assert 'missing-lead-sentence' not in ids(markdown(f'## Transport\n\nThere are two.\n\n{block}'))
 
 
+def test_html_holding_words_frames_the_block_after_it() -> None:
+    text = '## Settings\n\n<details>\n<summary>What each key sets</summary>\n\n| Key | Default |\n| --- | --- |\n| a | b |\n'
+    assert 'missing-lead-sentence' not in ids(markdown(text))
+    assert 'missing-lead-sentence' in ids(markdown('## Settings\n\n<!-- generated -->\n\n- one\n'))
+
+
 def test_a_heading_inside_a_list_item_needs_a_lead_sentence_too() -> None:
     assert 'missing-lead-sentence' in ids(markdown('* ## Transport\n\n  * stdio\n'))
 

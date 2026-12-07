@@ -1,7 +1,13 @@
+import bisect
 import dataclasses
+import re
 import typing
 
 from .markdown import MarkdownBlock, MarkdownContent
+
+
+# The delimiters of emphasis, strikethrough, and code, an underscore only where it opens or closes a word.
+_MARKUP = re.compile(r'[*`~]|(?<!\w)_+|_+(?!\w)')
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -68,11 +74,20 @@ class TemplateOutline:
     unexpected: list[MarkdownBlock] = dataclasses.field(default_factory=list)
     # Each heading of a section the document already holds.
     repeated: list[MarkdownBlock] = dataclasses.field(default_factory=list)
-    # Each heading that comes after a section the template lists below it, with that section.
-    out_of_order: list[tuple[MarkdownBlock, TemplateSection]] = dataclasses.field(default_factory=list)
+    # Each heading out of the template's order, with where it belongs.
+    out_of_order: list['MisplacedSection'] = dataclasses.field(default_factory=list)
 
     def section_for(self, heading: MarkdownBlock) -> TemplateSection | None:
         return next((section for matched, section in self.matched if matched is heading), None)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MisplacedSection:
+    """A heading out of the template's order, which belongs just after or just before the section named."""
+
+    heading: MarkdownBlock
+    neighbor: TemplateSection
+    after: bool
 
 
 @dataclasses.dataclass(slots=True)
@@ -81,12 +96,14 @@ class _HeadingNode:
     children: list['_HeadingNode'] = dataclasses.field(default_factory=list)
 
 
-# A heading nests under the nearest one before it at a lower level, and a level 1 heading titles the document.
+# A heading nests under the nearest one before it at a lower level, and the first level 1 heading titles the document.
+# A later level 1 heading opens a section of its own, which the template has to list.
 def _section_tree(headings: tuple[MarkdownBlock, ...]) -> list[_HeadingNode]:
     roots: list[_HeadingNode] = []
     stack: list[_HeadingNode] = []
+    title = next((heading for heading in headings if heading.level == 1), None)
     for heading in headings:
-        if heading.level <= 1:
+        if heading is title:
             continue
         while stack and stack[-1].heading.level >= heading.level:
             stack.pop()
@@ -104,7 +121,7 @@ def _compare(
     outline: TemplateOutline,
 ) -> None:
     found: set[int] = set()
-    latest = -1
+    placed: list[tuple[MarkdownBlock, int]] = []
     for node in nodes:
         index = next((index for index, section in enumerate(sections) if section.is_titled(node.heading.text)), None)
         if index is None:
@@ -117,14 +134,49 @@ def _compare(
         found.add(index)
         section = sections[index]
         outline.matched.append((node.heading, section))
-        if index < latest:
-            outline.out_of_order.append((node.heading, sections[latest]))
-        latest = max(latest, index)
+        placed.append((node.heading, index))
         if section.sections:
             _compare(section.sections, section.strict, node.children, node.heading, outline)
     outline.missing.extend(
         (section, parent) for index, section in enumerate(sections) if index not in found and not section.optional
     )
+    outline.out_of_order.extend(_misplaced(sections, placed))
+
+
+# The sections in the longest run that keeps the template's order stay put, so a finding names only those to move.
+# Each one to move goes after the nearest section of that run the template lists above it, or else before the first.
+def _misplaced(
+    sections: tuple[TemplateSection, ...], placed: list[tuple[MarkdownBlock, int]]
+) -> list[MisplacedSection]:
+    in_order = _longest_increasing([index for _, index in placed])
+    misplaced: list[MisplacedSection] = []
+    for heading, index in placed:
+        if index in in_order:
+            continue
+        above = [kept for kept in in_order if kept < index]
+        if above:
+            misplaced.append(MisplacedSection(heading, sections[max(above)], after=True))
+        else:
+            misplaced.append(MisplacedSection(heading, sections[min(in_order)], after=False))
+    return misplaced
+
+
+def _longest_increasing(values: list[int]) -> set[int]:
+    tails: list[int] = []
+    previous: list[int | None] = []
+    for position, value in enumerate(values):
+        slot = bisect.bisect_left([values[tail] for tail in tails], value)
+        previous.append(tails[slot - 1] if slot else None)
+        if slot == len(tails):
+            tails.append(position)
+        else:
+            tails[slot] = position
+    kept: set[int] = set()
+    position = tails[-1] if tails else None
+    while position is not None:
+        kept.add(values[position])
+        position = previous[position]
+    return kept
 
 
 def _check_titles_differ(sections: tuple[TemplateSection, ...]) -> None:
@@ -135,6 +187,7 @@ def _check_titles_differ(sections: tuple[TemplateSection, ...]) -> None:
         seen.add(_title_key(section.title))
 
 
-# Titles match whatever their case and spacing, which heading rules look after.
+# Titles match whatever their case, spacing, and emphasis or code markup, which heading rules look after.
 def _title_key(title: str) -> str:
-    return ' '.join(title.split()).casefold()
+    plain = _MARKUP.sub('', title)
+    return ' '.join(plain.split()).casefold()

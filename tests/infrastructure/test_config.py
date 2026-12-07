@@ -423,6 +423,31 @@ def test_a_file_two_templates_match_is_an_error(project: Project) -> None:
         DEFAULT_CONFIG_SOURCE.resolve(str(target))
 
 
+def test_a_file_of_another_type_is_bound_to_no_template(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE + '\n[templates.notes]\npaths = ["docs/**"]\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/conf.py', '"""Settings."""\n')))
+    assert rules.template is None
+
+
+@pytest.mark.parametrize(
+    ('pattern', 'path', 'matched'),
+    [
+        pytest.param('docs/*.md', 'docs/guide.md', True, id='one folder'),
+        pytest.param('docs/*.md', 'docs/adr/0001.md', False, id='a star stays in its folder'),
+        pytest.param('docs/**/*.md', 'docs/adr/0001.md', True, id='two stars span folders'),
+        pytest.param('docs/**/*.md', 'docs/guide.md', True, id='two stars span no folder'),
+        pytest.param('*.md', 'docs/adr/0001.md', True, id='no slash names a file at any depth'),
+        pytest.param('/README.md', 'docs/README.md', False, id='a leading slash anchors at the root'),
+    ],
+)
+def test_a_template_glob_reads_a_path_as_gitignore_does(
+    project: Project, pattern: str, path: str, matched: bool
+) -> None:
+    project.write(CONFIG_NAME, f'[templates.page]\npaths = ["{pattern}"]\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write(path, '# Page\n')))
+    assert (rules.template is not None) is matched
+
+
 def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> None:
     project.write(PYPROJECT, '[tool.subedit.templates.adr]\npaths = ["docs/adr/*.md"]\n')
     rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001.md', '# Decision\n')))
