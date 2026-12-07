@@ -2,6 +2,7 @@ import abc
 import dataclasses
 import typing
 
+from .characters import join_lines, text_width
 from .line_layout import LineLayout, PrefixedLine
 from .position import SourceRange
 from .prose import LIST_MARKER, Prose, ProseMarkup
@@ -116,8 +117,8 @@ class LaidOutProse(ProseUnit, abc.ABC):
             return self
         texts = self._reflow_into_texts(width, policy)
         # Text that ends up on one line closes there too, so the closing quotes need room beside it.
-        closing_width = len(self.closing())
-        if len(texts) == 1 and len(texts[0]) > self.text_budget(width, first_line=True) - closing_width:
+        closing_width = text_width(self.closing())
+        if len(texts) == 1 and text_width(texts[0]) > self.text_budget(width, first_line=True) - closing_width:
             texts = self._reflow_into_texts(width, policy, closing_width)
         if not texts:
             return self
@@ -145,7 +146,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
         )
 
     def text_budget(self, width: int, *, first_line: bool) -> int:
-        """The characters of text a line holds, which on the opening line also cede what opens the text."""
+        """The columns of text a line holds, which on the opening line also cede what opens the text."""
         return self.layout.text_budget(self.lines, width, first_line=first_line)
 
     def _broken_layouts(self, width: int, policy: BreakPolicy) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -173,7 +174,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 out.extend(paragraph)
                 continue
             lines = tuple(line.strip() for line in paragraph if line.strip())
-            sentences = Prose(' '.join(lines)).sentences(policy.abbreviations)
+            sentences = Prose(join_lines(lines)).sentences(policy.abbreviations)
             shared_until = 0
             for sentence_index, sentence in enumerate(sentences):
                 if sentence.offset < shared_until:
@@ -183,7 +184,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 first_budget = self.text_budget(width, first_line=not out) - (reserve if not out else 0)
                 is_summary = self.has_summary_line and paragraph_index == 0 and sentence_index == 0
                 shared_line = None if is_summary else line_shared_by(lines, sentences[sentence_index:])
-                if shared_line is not None and len(shared_line) <= first_budget:
+                if shared_line is not None and text_width(shared_line) <= first_budget:
                     out.append(shared_line)
                     shared_until = sentence.offset + len(shared_line)
                     continue
@@ -222,9 +223,14 @@ class LaidOutProse(ProseUnit, abc.ABC):
                     paragraphs.append((tuple(current_lines), segment.is_literal, follows_blank))
                     current_lines = []
                 follows_blank = True
-            if current_lines:
+            if not current_lines:
+                continue
+            # Hand-laid lines with no blank between them stay one paragraph.
+            if paragraphs and segment.is_literal and paragraphs[-1][1] and not follows_blank:
+                paragraphs[-1] = (paragraphs[-1][0] + tuple(current_lines), True, paragraphs[-1][2])
+            else:
                 paragraphs.append((tuple(current_lines), segment.is_literal, follows_blank))
-                follows_blank = False
+            follows_blank = False
         return tuple(paragraphs)
 
     def closing(self) -> str:

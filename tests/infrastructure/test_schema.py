@@ -25,15 +25,13 @@ def test_a_nonsense_width_is_a_config_error(width: object) -> None:
 
 
 def test_a_rule_entry_may_be_a_string_or_a_table() -> None:
-    parsed = ConfigFile.parse(
-        {'rules': {'a': 'off', 'b': 'warning', 'c': {'severity': 'error', 'min-line-characters': 30}}}
-    )
+    parsed = ConfigFile.parse({'rules': {'a': 'off', 'b': 'warning', 'c': {'severity': 'error', 'min-line-width': 30}}})
     assert parsed.rules['a'] == 'off'
     assert parsed.rules['b'] == 'warning'
     table = parsed.rules['c']
     assert isinstance(table, RuleTable)
     assert table.resolved_severity is Severity.ERROR
-    assert table.options == {'min-line-characters': 30}
+    assert table.options == {'min-line-width': 30}
 
 
 def test_a_boolean_is_not_a_rule_entry() -> None:

@@ -22,7 +22,9 @@ classifiers = [
 
 dependencies = [
     "autocorrect-py>=2.14.0",
+    "langcodes>=3.5.1",
     "pydantic>=2.13.5",
+    "regex>=2026.12.2",
     "tree-sitter>=0.26.0",
     "tree-sitter-json>=0.24.0",
     "tree-sitter-markdown>=0.5.0",
@@ -108,11 +110,13 @@ line-ending = "auto"
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S105", "S106", "S603", "S607"]
 "__init__.py" = ["F401"]
-# These modules match CJK punctuation by design, so a full-width character is the point, not a typo.
+# These modules and their tests handle full-width characters by design, so one is the point, not a typo.
 "src/subedit/domain/rules/style.py" = ["RUF001"]
 "src/subedit/domain/models/prose.py" = ["RUF001"]
 "src/subedit/domain/models/title_case.py" = ["RUF001"]
 "tests/domain/test_style.py" = ["RUF001"]
+"tests/domain/test_language.py" = ["RUF001"]
+"tests/domain/test_prose.py" = ["RUF001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["subedit"]

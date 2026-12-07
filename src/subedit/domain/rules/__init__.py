@@ -5,6 +5,7 @@ from .commit import (
     SubjectStyleRule,
     SubjectTooLongRule,
 )
+from .language import ForeignLanguageSentenceRule
 from .layout import LineTooLongRule, MidClauseBreakRule
 from .markdown import (
     HeadingNotNounPhraseRule,
@@ -32,6 +33,7 @@ __all__ = [
     'ContrastFramingRule',
     'DiscouragedWordRule',
     'FileHeaderCommentRule',
+    'ForeignLanguageSentenceRule',
     'HeadingNotNounPhraseRule',
     'HeadingTitleCaseRule',
     'HeadingWrappedInBoldRule',

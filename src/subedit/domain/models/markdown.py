@@ -2,10 +2,10 @@ import dataclasses
 import enum
 import itertools
 import re
-import unicodedata
 
+from .characters import line_joiner
 from .position import SourceRange
-from .prose import Prose, is_wide
+from .prose import Prose
 from .prose_unit import ProseLine, ProseUnit
 from .text import TextEdit
 
@@ -108,22 +108,8 @@ class MarkdownBlock(ProseUnit):
                 joined += '\n' + line.prefix + line.text
                 continue
             head, tail = joined.rstrip(), line.text.lstrip()
-            joined = head + _joiner(head[-1:], tail[:1]) + tail
+            joined = head + line_joiner(head[-1:], tail[:1]) + tail
         return joined
 
     def as_edit(self, new_text: str) -> TextEdit:
         return TextEdit(self.range, new_text)
-
-
-# A line break inside Chinese or Japanese text renders as nothing, and anywhere else as a space,
-# and no space sits beside full-width punctuation.
-def _joiner(before: str, after: str) -> str:
-    if is_wide(before) and is_wide(after):
-        return ''
-    if _is_wide_punctuation(before) or _is_wide_punctuation(after):
-        return ''
-    return ' '
-
-
-def _is_wide_punctuation(character: str) -> bool:
-    return is_wide(character) and unicodedata.category(character).startswith('P')

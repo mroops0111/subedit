@@ -3,6 +3,7 @@ import typing
 import pydantic
 
 from ...domain.models.diagnostic import SEVERITY_BY_NAME, Severity
+from ...domain.models.prose_language import ProseLanguage
 
 
 _SeverityName = typing.Literal['error', 'warning', 'suggestion']
@@ -34,11 +35,36 @@ RuleEntry = typing.Annotated[
 ]
 
 
-class SubeditSection(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(frozen=True, populate_by_name=True, extra='forbid')
+# SharedSettings reads a tag through this, so it comes first.
+def _prose_language(value: object) -> ProseLanguage | None:
+    if value is None or isinstance(value, ProseLanguage):
+        return value
+    if not isinstance(value, str):
+        raise ValueError('must be a BCP 47 language tag, such as en or ja')
+    return ProseLanguage.from_tag(value)
+
+
+class SharedSettings(pydantic.BaseModel):
+    """What [subedit] sets for every surface, which a surface's table may set again."""
+
+    model_config = pydantic.ConfigDict(frozen=True, populate_by_name=True, extra='forbid', arbitrary_types_allowed=True)
 
     # Left unset, the width falls back to the language's own default.
     line_width: int | None = pydantic.Field(default=None, alias='line-width', gt=0)
+    # A BCP 47 tag, such as en or ja. Left unset, no language is checked.
+    prose_language: typing.Annotated[ProseLanguage | None, pydantic.PlainValidator(_prose_language)] = pydantic.Field(
+        default=None, alias='prose-language'
+    )
+
+    def over(self, project: 'SharedSettings') -> 'SharedSettings':
+        """These settings over the project's, where each one left unset keeps the project's."""
+        values = {name: getattr(self, name) for name in SharedSettings.model_fields}
+        return SharedSettings.model_construct(
+            **{name: getattr(project, name) if value is None else value for name, value in values.items()}
+        )
+
+
+class SubeditSection(SharedSettings):
     exclude: tuple[str, ...] = ()
     # Each is written with its period, as in Dept., since the case and the period are matched as written.
     abbreviations: tuple[str, ...] = ()
@@ -52,12 +78,9 @@ class SubeditSection(pydantic.BaseModel):
         return abbreviations
 
 
-class SurfaceTable(pydantic.BaseModel):
+class SurfaceTable(SharedSettings):
     """What a project sets for one surface, such as commit-messages, over what it sets for every surface."""
 
-    model_config = pydantic.ConfigDict(frozen=True, populate_by_name=True, extra='forbid')
-
-    line_width: int | None = pydantic.Field(default=None, alias='line-width', gt=0)
     # A document embedded in one of the surface's, such as a Markdown code block, is often an example,
     # so it is read only when the project asks.
     code_blocks: bool | None = pydantic.Field(default=None, alias='code-blocks')

@@ -19,6 +19,7 @@ from .markdown import MarkdownBlock, MarkdownBlockKind, MarkdownLine
 from .measurement import Measurement
 from .position import Encoding, Position, PositionMap, SourceRange
 from .prose import PLAIN_MARKUP, Prose, ProseMarkup, Sentence
+from .prose_language import ProseLanguage
 from .prose_map import ProseMap
 from .prose_unit import ProseLine, ProseUnit
 from .rule_option import (
@@ -68,6 +69,7 @@ __all__ = [
     'PositionMap',
     'PrefixedLine',
     'Prose',
+    'ProseLanguage',
     'ProseLine',
     'ProseMap',
     'ProseMarkup',

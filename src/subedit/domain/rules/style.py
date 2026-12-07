@@ -2,13 +2,15 @@ import dataclasses
 import re
 import typing
 
+from ..models.characters import is_wide
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
 from ..models.measurement import Measurement
-from ..models.prose import is_protected, is_wide, protected_spans, words_pattern
+from ..models.prose import is_protected, protected_spans
 from ..models.prose_unit import ProseLine, ProseUnit
 from ..models.rule_option import ChoiceOption, CountOption, CountRole, ReplacementsOption
 from ..models.rule_set import RuleSettings
 from ..models.title_case import title_case
+from ..models.words import words_pattern
 from ..ports.rule import MeasuredRule, Rule, RuleContext
 from .markdown import title_case_settings
 

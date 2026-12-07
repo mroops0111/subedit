@@ -1,6 +1,7 @@
 import pytest
 
 from subedit.domain.models import Prose
+from subedit.domain.models.prose import enclosed_spans, is_protected, protected_spans, quotation_spans
 from subedit.domain.models.reflow import BreakPolicy, break_cost, reflow_sentence
 
 
@@ -17,6 +18,19 @@ def texts(prose: Prose) -> list[str]:
     return [sentence.text for sentence in prose.sentences()]
 
 
+@pytest.mark.parametrize(
+    ('text', 'kept'),
+    [
+        ('See [the guide][guide] now.', 'See [the guide]' + ' ' * 7 + ' now.'),
+        ('Overview {#overview}', 'Overview            '),
+    ],
+    ids=['a reference label', 'a heading attribute block'],
+)
+def test_markup_beside_prose_is_protected(text: str, kept: str) -> None:
+    spans = protected_spans(text)
+    assert ''.join(' ' if is_protected(offset, spans) else character for offset, character in enumerate(text)) == kept
+
+
 def test_empty_prose_has_no_sentences() -> None:
     assert Prose('').sentences() == ()
     assert Prose('   \n  ').sentences() == ()
@@ -29,6 +43,11 @@ def test_a_single_sentence_stays_whole() -> None:
 def test_sentences_split_on_terminators() -> None:
     prose = Prose('first one. second one! third one? fourth')
     assert texts(prose) == ['first one.', 'second one!', 'third one?', 'fourth']
+
+
+def test_a_chinese_sentence_ends_at_its_full_stop_with_no_space_after_it() -> None:
+    prose = Prose('先讀設定檔。真的嗎？Then start the server.')
+    assert texts(prose) == ['先讀設定檔。', '真的嗎？', 'Then start the server.']
 
 
 def test_physical_lines_are_flattened_before_segmentation() -> None:
@@ -133,6 +152,20 @@ def test_a_closing_quote_after_a_terminator_still_ends_the_sentence() -> None:
     assert texts(Prose('he said "stop." then left the room.')) == ['he said "stop."', 'then left the room.']
 
 
+@pytest.mark.parametrize(
+    'text',
+    [
+        'a paragraph of 「。」 was delivered where one was planned.',
+        'the model wrote “ＯＫ。” in one message and called the tool in the next.',
+        'the dialog asks （Are you sure? It cannot be undone.） before it saves.',
+        'the panel cut it to 「394716799....」 with the share gone.',
+        'a full-width stop such as 。 or ？ standing apart ends no sentence.',
+    ],
+)
+def test_a_stop_inside_a_quotation_or_brackets_of_any_width_or_standing_apart_ends_no_sentence(text: str) -> None:
+    assert texts(Prose(text)) == [text]
+
+
 def test_sentence_offsets_address_the_flattened_text() -> None:
     prose = Prose('first one. second one.')
     first, second = prose.sentences()
@@ -229,6 +262,13 @@ def test_an_unindented_line_after_a_list_is_prose_again() -> None:
     flowing = [segment for segment in prose.segments() if not segment.is_literal]
 
     assert any('A sentence at the left margin.' in line for segment in flowing for line in segment.lines)
+
+
+def test_an_unindented_line_after_a_chinese_list_item_is_prose_again() -> None:
+    prose = Prose('1. 第一項。\n左邊界的一句話。')
+    flowing = [segment for segment in prose.segments() if not segment.is_literal]
+
+    assert any('左邊界的一句話。' in line for segment in flowing for line in segment.lines)
 
 
 def test_a_possessive_ends_its_sentence() -> None:
@@ -350,3 +390,72 @@ def test_a_layout_left_without_lists_takes_the_longest_opening_line() -> None:
         reflow_sentence(GATEWAY, width=100)[0]
         == 'Goes through the full Gateway assembly, so the auth resolver, base URL,'
     )
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        pytest.param('a value in [low, high) is kept', (), id='a half-open interval'),
+        pytest.param(
+            '(he said \N{DOUBLE LOW-9 QUOTATION MARK}hi\N{LEFT DOUBLE QUOTATION MARK} and left) then',
+            ((0, 23),),
+            id='a low quotation mark, which names no partner',
+        ),
+        pytest.param('read (the guide) first', ((5, 16),), id='parentheses'),
+        pytest.param(
+            'a label read \N{LEFT CORNER BRACKET}OK\N{RIGHT CORNER BRACKET} here', ((13, 17),), id='corner brackets'
+        ),
+    ],
+)
+def test_a_bracket_of_any_script_encloses_only_up_to_its_own_closing_bracket(
+    text: str, expected: tuple[tuple[int, int], ...]
+) -> None:
+    assert enclosed_spans(text) == expected
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        pytest.param(
+            'install Python \N{FULLWIDTH DIGIT THREE}\N{FULLWIDTH FULL STOP}\N{FULLWIDTH DIGIT ONE} first',
+            id='a full-width decimal',
+        ),
+        pytest.param(
+            'he wrote \N{LEFT SINGLE QUOTATION MARK}it\N{RIGHT SINGLE QUOTATION MARK}s fine\N{IDEOGRAPHIC FULL STOP}\N{RIGHT SINGLE QUOTATION MARK} and left.',
+            id='an apostrophe inside a quotation',
+        ),
+    ],
+)
+def test_a_full_width_stop_that_ends_no_sentence_leaves_it_whole(text: str) -> None:
+    assert texts(Prose(text)) == [text]
+
+
+@pytest.mark.parametrize(
+    ('text', 'quoted'),
+    [
+        pytest.param(
+            'he said \N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}copied as written\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK} here',
+            '\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}copied as written\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}',
+            id='guillemets',
+        ),
+        pytest.param(
+            'he said \N{LEFT WHITE CORNER BRACKET}copied\N{RIGHT WHITE CORNER BRACKET} here',
+            '\N{LEFT WHITE CORNER BRACKET}copied\N{RIGHT WHITE CORNER BRACKET}',
+            id='white corner brackets',
+        ),
+        pytest.param(
+            'he said \N{LEFT SINGLE QUOTATION MARK}it\N{RIGHT SINGLE QUOTATION MARK}s copied\N{RIGHT SINGLE QUOTATION MARK} here',
+            '\N{LEFT SINGLE QUOTATION MARK}it\N{RIGHT SINGLE QUOTATION MARK}s copied\N{RIGHT SINGLE QUOTATION MARK}',
+            id='single quotes around an apostrophe',
+        ),
+        pytest.param('he said "copied" here', '"copied"', id='straight quotes'),
+        pytest.param('set `id="` first, then "copied" here', '"copied"', id='a mark inside code quoting nothing'),
+        pytest.param(
+            'he said \N{LEFT CORNER BRACKET}ＯＫ\N{RIGHT CORNER BRACKET}ＮＯＷ',
+            '\N{LEFT CORNER BRACKET}ＯＫ\N{RIGHT CORNER BRACKET}',
+            id='corner brackets with letters around them',
+        ),
+    ],
+)
+def test_a_quotation_runs_from_its_mark_to_the_mark_that_closes_its_pair(text: str, quoted: str) -> None:
+    assert [text[start:end] for start, end in quotation_spans(text)] == [quoted]

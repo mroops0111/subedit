@@ -6,6 +6,7 @@ import typing
 
 from ...domain.models.diagnostic import RuleMetadata
 from ...domain.models.file_type import FileType
+from ...domain.models.prose_language import ProseLanguage
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
@@ -168,6 +169,9 @@ class TomlConfigSource:
             declared = {option.name: option for option in metadata.options}
             for name, value in rule_entry.options.items():
                 option = declared.get(name)
+                renamed = next((option for option in declared.values() if name in option.former_names), None)
+                if renamed is not None:
+                    raise ConfigError(f'{table}.{rule_id}.{name}: was renamed {renamed.name}, so write it as that')
                 if option is None:
                     takes = f'it takes {", ".join(declared)}' if declared else 'it takes none'
                     raise ConfigError(f'{table}.{rule_id}.{name}: is not an option of {rule_id}, {takes}')
@@ -198,7 +202,10 @@ class TomlConfigSource:
         return next((file_type for file_type in self._file_types if file_type.matches(pathlib.Path(path))), None)
 
     def _to_rule_set(self, config_file: ConfigFile, path: str) -> RuleSet:
-        project_rules = self._rule_set(config_file, config_file.rules, self._width(config_file, path))
+        project = config_file.subedit
+        project_rules = self._rule_set(
+            config_file, config_file.rules, self._width(config_file, path), prose_language=project.prose_language
+        )
         by_language: dict[str, RuleSet] = {}
         for file_type in self._file_types:
             if file_type.surface in config_file.off_surfaces:
@@ -209,7 +216,11 @@ class TomlConfigSource:
                 if file_type.surface == surface:
                     width = section.line_width or file_type.line_width or project_rules.line_width
                     by_language[file_type.language_id] = self._rule_set(
-                        config_file, rules, width, reads_embedded=bool(section.code_blocks)
+                        config_file,
+                        rules,
+                        width,
+                        reads_embedded=bool(section.code_blocks),
+                        prose_language=section.over(project).prose_language,
                     )
         return dataclasses.replace(project_rules, by_language=by_language)
 
@@ -220,6 +231,7 @@ class TomlConfigSource:
         line_width: int,
         *,
         reads_embedded: bool = False,
+        prose_language: ProseLanguage | None = None,
     ) -> RuleSet:
         enabled_ids = set(self._available_rule_ids)
         disabled_external_ids: set[str] = set()
@@ -245,6 +257,7 @@ class TomlConfigSource:
             disabled_external_ids=frozenset(disabled_external_ids),
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
+            prose_language=prose_language,
         )
 
 

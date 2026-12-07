@@ -47,7 +47,7 @@ class LineTooLongRule(Rule[LaidOutProse]):
                 rule_id=self.metadata.rule_id,
                 range=unit.range,
                 message=(
-                    f'This text runs its line to {unit.longest_line} characters against a limit of '
+                    f'This text runs its line {unit.longest_line} columns wide against a limit of '
                     f'{width}, and it cannot break without leaving the code behind. '
                     'Shorten it, or move it to its own line above the code.'
                 ),
@@ -61,7 +61,7 @@ class LineTooLongRule(Rule[LaidOutProse]):
             rule_id=self.metadata.rule_id,
             range=unit.range,
             message=(
-                f'A line runs to {unit.longest_line} characters against a limit of {width}, '
+                f'A line runs {unit.longest_line} columns wide against a limit of {width}, '
                 'counting its indent and delimiter.'
             ),
             fix=Fix.reflow(reflowed.as_edit()),

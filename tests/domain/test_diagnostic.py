@@ -2,6 +2,8 @@ import pytest
 from factories import edit
 
 from subedit.domain import Diagnostic, Fix, FixKind, Report, RuleMetadata, Severity, SourceRange
+from subedit.domain.models.characters import text_width
+from subedit.domain.models.diagnostic import opening_words
 
 
 def diagnostic(rule_id: str = 'mid-clause-break', start: int = 0, fix: Fix | None = None) -> Diagnostic:
@@ -105,3 +107,8 @@ def test_a_merge_keeps_each_finding_one_rule_makes_in_one_block() -> None:
     )
     assert Report((first, second)).merged_with(Report()).diagnostics == (first, second)
     assert Report((first,)).merged_with(Report((first,))).diagnostics == (first,)
+
+
+def test_an_opening_without_spaces_is_cut_to_the_width_of_eight_words() -> None:
+    assert text_width(opening_words('\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 70)) <= 48
+    assert opening_words('one two three four five six seven eight nine') == 'one two three four five six seven eight'

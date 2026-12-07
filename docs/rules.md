@@ -43,9 +43,19 @@ AutoCorrect autofixes the spacing between CJK and Latin text on every surface.
 
 AutoCorrect ships as a Python dependency, so it runs wherever `subedit` does, and reads `.autocorrectrc` from the working directory.
 
+## Language
+
+This rule checks that prose keeps to the language the project declares with `prose-language`, and the author rewrites what it finds. It reads nothing until the project declares one, for every surface under `[subedit]` or for one under `[surfaces.<name>]`. The declaration changes no other rule, since each reads the text it meets, so a term from another language keeps the conventions of its own.
+
+| Rule | Catches | Surfaces | Fix Kind | Default | Options |
+| --- | --- | --- | --- | --- | --- |
+| `foreign-language-sentence` | A sentence mostly in a script the declared language does not use | `comments`, `markdown`, `commit-messages` | Rewrite | `warning` | `min-foreign-characters` (4), `min-foreign-words` (4), `min-wholly-foreign-units` (2) |
+
+`prose-language` takes any BCP 47 tag, such as `en`, `ja`, or `pt-BR`. A tag that names no script, such as `en`, is written in the script Unicode CLDR finds most likely for it. Every script and its letters come from Unicode, so subedit lists no language of its own. The rule tells languages apart by their scripts, so it finds English in Japanese prose, but not French in English prose. A script set with spaces counts in words, and one set without them, such as Chinese, Japanese, or Thai, counts in characters, by the line break class Unicode gives each letter. A punctuation mark only some scripts use, such as the ideographic comma, counts as a character of theirs. A word weighs as much as two such characters. A sentence counts as foreign when another script outweighs its own and runs to the minimum in a row, as a phrase does. A list of terms set apart by commas never runs that long, so a sentence carrying a few terms reads as the language it is in. A sentence with none of its own script is foreign at `min-wholly-foreign-units`, two words or characters by default, which catches a heading left untranslated. A list item is judged as a paragraph is. Code, a URL, a quotation, and a parenthetical are not counted, so a term kept as `(CreateOrder)` passes, and an identifier such as `stage_settings` or `SignTaskUsed` is no word. Which language a sentence is in is a count, which a list of names can mislead, so the rule is a warning.
+
 ## Layout
 
-These rules autofix where text breaks across lines. A surface laid out against a width breaks only between clauses, and Markdown, which has none, keeps each paragraph on one line.
+These rules autofix where text breaks across lines. A surface laid out against a width breaks only between clauses, and Markdown, which has none, keeps each paragraph on one line. A width counts columns, where a character Unicode marks as wide takes two, as ruff, black, and Prettier count it. A clause may end at a comma of any script, such as the full-width comma, which takes no space after it, so lines of text set without spaces join with none between them.
 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
@@ -67,14 +77,14 @@ These rules catch the sentences no layout can save on a surface laid out against
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
 | `unbreakable-sentence` | A sentence over the width with no clause comma, or a summary that does not fit one line | `comments`, `commit-messages` | Rewrite | `error` | None |
-| `line-too-short` | A forced break that leaves a line too short to read as a clause | `comments`, `commit-messages` | Rewrite | `warning` | `min-line-characters` (24) |
+| `line-too-short` | A forced break that leaves a line too short to read as a clause | `comments`, `commit-messages` | Rewrite | `warning` | `min-line-width` (24) |
 | `mid-list-break` | A break that seems to fall between the items of a list | `comments`, `commit-messages` | Rewrite | `warning` | `max-item-words` (3) |
 
-Reflow reads the same `min-line-characters` floor, so a fix never lays out a line that `line-too-short` then rejects.
+Reflow reads the same `min-line-width` floor, so a fix never lays out a line that `line-too-short` then rejects.
 
 Whether a comma parts list items, clauses, or an aside is a matter of syntax, which subedit can only guess, so `mid-list-break` is a warning. Reflow still prefers a break that splits no list when it lays a sentence out itself, but it keeps a legal break the author chose. A piece of up to `max-item-words` words between two commas may be a list item. Switching either rule off leaves its concern out of reflow too.
 
-A period ends a sentence unless it closes an abbreviation. The abbreviations are the English ones Unicode CLDR lists, such as *Mr.* and *Ph.D.*, matched with their case, the Latin ones in lowercase, such as *e.g.* and *etc.*, and a reference such as *Fig.* or *Sec.* before a number. Many CLDR entries, such as *Go.* and *OK.*, are also words, so one ends no sentence only before a lowercase word or a number, unless it holds a period inside, as *U.S.* does. A title such as *Dr.* ends none before a name. A project adds its own under `abbreviations` in its settings, which never end a sentence.
+A period ends a sentence unless it closes an abbreviation. The abbreviations are the English ones Unicode CLDR lists, such as *Mr.* and *Ph.D.*, matched with their case, the Latin ones in lowercase, such as *e.g.* and *etc.*, and a reference such as *Fig.* or *Sec.* before a number. Many CLDR entries, such as *Go.* and *OK.*, are also words, so one ends no sentence only before a lowercase word or a number, unless it holds a period inside, as *U.S.* does. A title such as *Dr.* ends none before a name. A project adds its own under `abbreviations` in its settings, which never end a sentence. Any other character Unicode marks as ending a sentence, such as a full-width stop or a danda, ends one wherever it closes a word, since a script set without spaces puts none after it. One inside a quotation or brackets ends none.
 
 ## Structure
 
@@ -102,7 +112,7 @@ These rules hold the form of a title, a Markdown heading or table header and a c
 | `heading-title-case` | An English heading not in Title Case | `markdown` | Targeted | `error` | `exceptions` (`[]`), `style` (`apa`), `levels` (`[1, 2, 3, 4, 5, 6]`) |
 | `table-header-title-case` | An English table header cell not in Title Case | `markdown` | Targeted | `error` | None |
 | `heading-not-noun-phrase` | A heading that asks a question or gives an instruction | `markdown` | Rewrite | `error` | `levels` (`[1, 2, 3, 4, 5, 6]`) |
-| `subject-too-long` | A subject past the width GitHub and `git log --oneline` show | `commit-messages` | Rewrite | `error` | `max-subject-characters` (72) |
+| `subject-too-long` | A subject past the width GitHub and `git log --oneline` show | `commit-messages` | Rewrite | `error` | `max-subject-width` (72) |
 | `subject-style` | A subject ending in a period, or off the project convention | `commit-messages` | Targeted, or Rewrite for a missing type | `error` | `style` (`git`), `types` (`['build', 'chore', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'style', 'test']`) |
 | `subject-not-imperative` | A subject that reports the change, as in *Fixed* or *Fixes*, rather than giving it as an instruction | `commit-messages` | Rewrite | `warning` | None |
 
