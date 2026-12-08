@@ -31,13 +31,17 @@ class RuleEngine:
             if rule_set.is_enabled(rule.metadata.rule_id) and not (fragment and rule.reads_whole_file)
         ]
         diagnostics: list[Diagnostic] = []
-        for unit in units:
-            for rule in enabled_rules:
-                if not rule.reads(unit):
-                    continue
-                for diagnostic in rule.check(unit, context):
-                    diagnostics.append(self._with_severity(diagnostic, rule, rule_set))
+        for rule in enabled_rules:
+            # Every rule runs though it reads no unit,
+            # since one on the whole document has something to say of an empty stub.
+            read_units = tuple(unit for unit in units if rule.reads(unit))
+            for diagnostic in rule.check_document(read_units, context):
+                diagnostics.append(self._with_severity(diagnostic, rule, rule_set))
         return tuple(diagnostics)
+
+    @property
+    def whole_file_rule_ids(self) -> frozenset[str]:
+        return frozenset(rule.metadata.rule_id for rule in self._rules if rule.reads_whole_file)
 
     def _with_severity(self, diagnostic: Diagnostic, rule: Rule[typing.Any], rule_set: RuleSet) -> Diagnostic:
         configured = rule_set.settings_for(rule.metadata.rule_id).severity
@@ -84,6 +88,11 @@ class Linter:
     def __init__(self, parser: SourceParser[ProseUnit], engine: RuleEngine) -> None:
         self._parser = parser
         self._engine = engine
+
+    @property
+    def whole_file_rule_ids(self) -> frozenset[str]:
+        """The rules on a file as a whole, whose findings can sit far from what caused them."""
+        return self._engine.whole_file_rule_ids
 
     def run(self, document: Document, rule_set: RuleSet) -> Report:
         return self.inspect(document, rule_set).report

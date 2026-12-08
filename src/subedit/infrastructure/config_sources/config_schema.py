@@ -3,7 +3,10 @@ import typing
 import pydantic
 
 from ...domain.models.diagnostic import SEVERITY_BY_NAME, Severity
+from ...domain.models.markdown import MarkdownContent
+from ...domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from ...domain.models.prose_language import ProseLanguage
+from .path_glob import compile_pattern
 
 
 _SeverityName = typing.Literal['error', 'warning', 'suggestion']
@@ -44,6 +47,16 @@ def _prose_language(value: object) -> ProseLanguage | None:
     return ProseLanguage.from_tag(value)
 
 
+# A path glob is read once where the config is, so a mistake in one names its setting rather than surface mid-run.
+def _read_globs(patterns: tuple[str, ...]) -> tuple[str, ...]:
+    for pattern in patterns:
+        compile_pattern(pattern)
+    return patterns
+
+
+_Globs = typing.Annotated[tuple[str, ...], pydantic.AfterValidator(_read_globs)]
+
+
 class SharedSettings(pydantic.BaseModel):
     """What [subedit] sets for every surface, which a surface's table may set again."""
 
@@ -65,7 +78,7 @@ class SharedSettings(pydantic.BaseModel):
 
 
 class SubeditSection(SharedSettings):
-    exclude: tuple[str, ...] = ()
+    exclude: _Globs = ()
     # Each is written with its period, as in Dept., since the case and the period are matched as written.
     abbreviations: tuple[str, ...] = ()
 
@@ -91,12 +104,58 @@ class SurfaceTable(SharedSettings):
 SurfaceEntry = typing.Annotated[typing.Literal['off'] | SurfaceTable, pydantic.Field(union_mode='left_to_right')]
 
 
+class TemplateSectionTable(pydantic.BaseModel):
+    """A section a template lists, as a project writes it."""
+
+    model_config = pydantic.ConfigDict(frozen=True, extra='forbid')
+
+    title: str = pydantic.Field(min_length=1)
+    optional: bool = False
+    hint: str = ''
+    content: tuple[MarkdownContent, ...] = ()
+    lead: bool = True
+    sections: tuple['TemplateSectionTable', ...] = ()
+    strict: bool = True
+
+    @property
+    def section(self) -> TemplateSection:
+        return TemplateSection(
+            title=self.title,
+            optional=self.optional,
+            hint=self.hint,
+            content=frozenset(self.content),
+            lead=self.lead,
+            sections=tuple(table.section for table in self.sections),
+            strict=self.strict,
+        )
+
+
+class TemplateTable(pydantic.BaseModel):
+    """A template a project binds to the Markdown files its paths match."""
+
+    model_config = pydantic.ConfigDict(frozen=True, extra='forbid')
+
+    paths: _Globs = pydantic.Field(min_length=1)
+    sections: tuple[TemplateSectionTable, ...] = ()
+    strict: bool = True
+
+    # Building the template checks it, since a template refuses a title listed twice among the same sections.
+    @pydantic.model_validator(mode='after')
+    def _buildable(self) -> 'TemplateTable':
+        self.template('')
+        return self
+
+    def template(self, name: str) -> MarkdownTemplate:
+        return MarkdownTemplate(name, tuple(table.section for table in self.sections), self.strict)
+
+
 class ConfigFile(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True, extra='forbid')
 
     subedit: SubeditSection = pydantic.Field(default_factory=SubeditSection)
     rules: dict[str, RuleEntry] = pydantic.Field(default_factory=dict)
     surfaces: dict[str, SurfaceEntry] = pydantic.Field(default_factory=dict)
+    templates: dict[str, TemplateTable] = pydantic.Field(default_factory=dict)
 
     @property
     def surface_tables(self) -> dict[str, SurfaceTable]:

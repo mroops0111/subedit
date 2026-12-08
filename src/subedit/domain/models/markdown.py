@@ -2,6 +2,7 @@ import dataclasses
 import enum
 import itertools
 import re
+import typing
 
 from .characters import line_joiner
 from .position import SourceRange
@@ -18,6 +19,34 @@ class MarkdownBlockKind(enum.Enum):
     HEADING = 'heading'
     PARAGRAPH = 'paragraph'
     TABLE_HEADER = 'table header'
+
+
+class MarkdownContent(enum.Enum):
+    """A kind of block a section holds, as a template asks for one."""
+
+    PARAGRAPH = 'paragraph'
+    LIST = 'list'
+    TABLE = 'table'
+    CODE = 'code'
+    QUOTE = 'quote'
+    IMAGE = 'image'
+
+    @property
+    def described(self) -> str:
+        """The kind as a message names one, such as a code block."""
+        match self:
+            case MarkdownContent.PARAGRAPH:
+                return 'a paragraph'
+            case MarkdownContent.LIST:
+                return 'a list'
+            case MarkdownContent.TABLE:
+                return 'a table'
+            case MarkdownContent.CODE:
+                return 'a code block'
+            case MarkdownContent.QUOTE:
+                return 'a quote'
+            case MarkdownContent.IMAGE:
+                return 'an image'
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -45,8 +74,8 @@ class MarkdownBlock(ProseUnit):
     # The paragraph is the first in its list item, so its first line carries the item's marker.
     opens_item: bool = False
     quoted: bool = False
-    # A heading whose section opens straight into a list, with no sentence to frame it.
-    leads_into_list: bool = False
+    # What a heading's section holds before its first subsection, in order.
+    section_content: tuple[MarkdownContent, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.lines:
@@ -90,6 +119,11 @@ class MarkdownBlock(ProseUnit):
         return self.quoted
 
     @property
+    def opens_without_lead(self) -> bool:
+        """Whether the heading's section opens straight into a block such as a list, with no sentence to frame it."""
+        return bool(self.section_content) and self.section_content[0] is not MarkdownContent.PARAGRAPH
+
+    @property
     def is_fragment(self) -> bool:
         return self.kind is MarkdownBlockKind.TABLE_HEADER
 
@@ -113,3 +147,11 @@ class MarkdownBlock(ProseUnit):
 
     def as_edit(self, new_text: str) -> TextEdit:
         return TextEdit(self.range, new_text)
+
+
+def document_title(units: typing.Iterable[MarkdownBlock]) -> MarkdownBlock | None:
+    """The heading that titles a document, its first level 1 heading outside a list or a quote."""
+    return next(
+        (unit for unit in units if unit.is_heading and unit.level == 1 and not unit.quoted and not unit.list_depth),
+        None,
+    )

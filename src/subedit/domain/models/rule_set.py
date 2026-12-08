@@ -2,6 +2,7 @@ import dataclasses
 import typing
 
 from .diagnostic import RuleMetadata, Severity
+from .markdown_template import MarkdownTemplate
 from .prose_language import ProseLanguage
 from .rule_option import OptionT, RuleOption
 
@@ -38,6 +39,8 @@ class RuleSet:
     abbreviations: frozenset[str] = frozenset()
     # The language the project declares for its prose, if any.
     prose_language: ProseLanguage | None = None
+    # The template the project binds to the file, which shapes its sections.
+    template: MarkdownTemplate | None = None
     # The rule set of each language whose surface the project sets apart, by its language id,
     # which holds the project's rules for every surface with the surface's own laid over them.
     by_language: typing.Mapping[str, 'RuleSet'] = dataclasses.field(default_factory=dict)

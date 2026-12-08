@@ -2,7 +2,7 @@ import re
 import typing
 
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata
-from ..models.markdown import MarkdownBlock, MarkdownBlockKind
+from ..models.markdown import MarkdownBlock, MarkdownBlockKind, document_title
 from ..models.rule_option import HEADING_LEVELS, ChoiceOption, HeadingLevelsOption, WordsOption
 from ..models.rule_set import RuleSettings
 from ..models.title_case import TITLE_CASE_STYLES, TitleCaseStyle, capitalized_ambiguous_words, title_case
@@ -122,23 +122,43 @@ def title_case_settings(context: RuleContext) -> tuple[tuple[str, ...], TitleCas
 class MissingLeadSentenceRule(Rule[MarkdownBlock]):
     metadata = RuleMetadata(
         rule_id='missing-lead-sentence',
-        summary='A heading opens with a sentence that frames its section, never straight into a list.',
+        summary=(
+            'A heading opens with a sentence that frames its section, '
+            'never straight into a block such as a list, a table, or an image.'
+        ),
         fix_kind=FixKind.REWRITE,
     )
     surface = MarkdownBlock
+    # The finding sits on the heading, though it is the block below that opens the section.
+    reads_whole_file = True
 
     def check(self, unit: MarkdownBlock, context: RuleContext) -> typing.Iterable[Diagnostic]:
-        if not unit.leads_into_list:
+        if not unit.opens_without_lead:
             return
         yield Diagnostic(
             rule_id=self.metadata.rule_id,
             range=unit.range,
             message=(
-                'This heading opens straight into a list. '
-                'Add a sentence or two under it that frames what the list holds.'
+                f'This heading opens straight into {unit.section_content[0].described}. '
+                'Add a sentence or two under it that frames what the section holds.'
             ),
             fix=Fix.rewrite(),
         )
+
+    def check_document(self, units: tuple[MarkdownBlock, ...], context: RuleContext) -> typing.Iterable[Diagnostic]:
+        """The findings on each heading but the document's title, and one whose template section may open into a block.
+
+        A title often opens into badges or a logo, and the document's first paragraph frames the whole of it.
+        """
+        template = context.rule_set.template
+        outline = template.outline(units) if template is not None else None
+        title = document_title(units)
+        for unit in units:
+            if unit is title:
+                continue
+            section = outline.section_for(unit) if outline is not None else None
+            if section is None or section.lead:
+                yield from self.check(unit, context)
 
 
 class HeadingNotNounPhraseRule(Rule[MarkdownBlock]):

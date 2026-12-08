@@ -48,7 +48,11 @@ An error always needs a rewrite. The message states the fix, and these notes cov
 - **`plain-comment-on-public`**: move the text into the doc comment, a docstring in Python or a `/** */` block in TypeScript.
 - **`signature-restating-tag`**: delete the tag, since the signature already says it.
 - **`mid-sentence-colon`**: a colon stands only in a heading, after a short label, or at the end of a line that a list or block follows. Split the sentence in two, or turn the inline list into a list.
-- **`missing-lead-sentence`**: add a sentence or two under the heading that frames what the list holds.
+- **`missing-lead-sentence`**: add a sentence or two under the heading that frames what the block below holds.
+- **`missing-section`**: add the section where the template lists it, and write what the message's hint asks for.
+- **`unexpected-section`**: rename the heading to a section the template lists, or move its text into one.
+- **`section-out-of-order`**: move the section to where the template lists it, with everything under it.
+- **`missing-section-content`**: add the block the message names, such as a table, before the section's first subsection.
 - **`subject-too-long`**: keep what the change does in the subject, and move why and how into the body.
 - **`subject-style`** (no type): open the subject with one of the types the project lists, as in `fix: handle empty input`.
 - **`subedit.Semicolon`, `subedit.EmDash`**: split into two sentences, or use a comma or parentheses.

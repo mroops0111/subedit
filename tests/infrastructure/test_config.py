@@ -5,6 +5,7 @@ import pytest
 from factories import Project
 
 from subedit.domain import ProseLanguage, Severity
+from subedit.domain.models.markdown import MarkdownContent
 from subedit.infrastructure import (
     ALL_RULES,
     CONFIG_NAME,
@@ -18,6 +19,37 @@ from subedit.infrastructure import (
 AVAILABLE = ('mid-clause-break', 'line-too-long', 'line-too-short', 'heading-title-case', 'discouraged-word')
 
 PYPROJECT = 'pyproject.toml'
+
+DECISION_TEMPLATE = (
+    '[templates.adr]\n'
+    'paths = ["docs/adr/*.md"]\n'
+    'strict = false\n'
+    'sections = [\n'
+    '  { title = "Context", hint = "Say what forces the decision." },\n'
+    '  { title = "Decision", strict = false, sections = [{ title = "Options", optional = true, content = ["table"] }] },\n'
+    '  { title = "Links", optional = true, lead = false },\n'
+    ']\n'
+)
+
+
+GLOB_CASES = [
+    pytest.param('docs/*.md', 'docs/guide.md', True, id='one folder'),
+    pytest.param('docs/*.md', 'docs/adr/0001.md', False, id='a star stays in its folder'),
+    pytest.param('docs/**/*.md', 'docs/adr/0001.md', True, id='two stars span folders'),
+    pytest.param('docs/**/*.md', 'docs/guide.md', True, id='two stars span no folder'),
+    pytest.param('*.md', 'docs/adr/0001.md', True, id='no slash names a file at any depth'),
+    pytest.param('/README.md', 'docs/README.md', False, id='a leading slash anchors at the root'),
+    pytest.param('docs/adr/', 'docs/adr/0001.md', True, id='a folder takes in what it holds'),
+    pytest.param('vendor', 'vendor/lib/notes.md', True, id='a bare name takes in a folder at any depth'),
+    pytest.param('notes.md/', 'notes.md', False, id='a trailing slash names a folder only'),
+    pytest.param('[!a]*.md', 'docs/b.md', True, id='a negated class'),
+    pytest.param('docs[x/]y.md', 'docs/y.md', False, id='a class never matches a slash'),
+    pytest.param('docs[^x]y.md', 'docs/y.md', False, id='a class negated with a caret never matches a slash'),
+    pytest.param('docs[+-0]y.md', 'docs/y.md', False, id='a range never matches a slash'),
+    pytest.param('[!]a]*.md', 'b.md', True, id='a bracket first in a class is a member'),
+    pytest.param('[[:digit:]]*.md', '1-notes.md', True, id='a named class'),
+    pytest.param('a\\*b.md', 'axb.md', False, id='a backslash makes a star literal'),
+]
 
 
 def source() -> TomlConfigSource:
@@ -135,6 +167,11 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
             id='renamed option',
         ),
         pytest.param('[rules\n', "Expected ']'", id='broken toml'),
+        pytest.param(
+            '[subedit]\nexclude = ["[[:bogus:]]"]\n',
+            "subedit.exclude: '[[:bogus:]]' is no glob subedit can read, since it names no class called bogus",
+            id='an unreadable exclude glob',
+        ),
     ],
 )
 def test_a_config_written_wrong_names_its_file_and_mistake(project: Project, body: str, complaint: str) -> None:
@@ -378,3 +415,96 @@ def test_a_config_is_read_again_once_it_changes(project: Project) -> None:
     project.write(CONFIG_NAME, '[subedit]\nline-width = 100\n')
 
     assert config_source.resolve(str(target)).line_width == 100
+
+
+def test_a_template_binds_to_the_files_its_paths_match(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE)
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001-use-postgres.md', '# Use Postgres\n')))
+    template = rules.for_language('markdown').template
+
+    assert template is not None
+    assert template.name == 'adr'
+    assert [section.title for section in template.sections] == ['Context', 'Decision', 'Links']
+    options = template.sections[1].sections[0]
+    assert options.optional
+    assert options.content == frozenset({MarkdownContent.TABLE})
+    assert not template.sections[2].lead
+    assert not template.strict
+    assert not template.sections[1].strict
+    assert template.sections[0].strict
+
+
+def test_a_file_no_template_matches_has_none(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE)
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('README.md', '# Readme\n')))
+    assert rules.for_language('markdown').template is None
+
+
+def test_a_file_two_templates_match_is_an_error(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE + '\n[templates.notes]\npaths = ["docs/**"]\n')
+    target = project.write('docs/adr/0001-use-postgres.md', '# Use Postgres\n')
+    with pytest.raises(ConfigError, match='templates adr and notes both match'):
+        DEFAULT_CONFIG_SOURCE.resolve(str(target))
+
+
+def test_a_file_of_another_type_is_bound_to_no_template(project: Project) -> None:
+    project.write(CONFIG_NAME, DECISION_TEMPLATE + '\n[templates.notes]\npaths = ["docs/**"]\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/conf.py', '"""Settings."""\n')))
+    assert rules.template is None
+
+
+@pytest.mark.parametrize(('pattern', 'path', 'matched'), GLOB_CASES)
+def test_an_exclude_glob_reads_a_path_as_gitignore_does(
+    project: Project, pattern: str, path: str, matched: bool
+) -> None:
+    target = project.write(path, '# Page\n')
+    assert DEFAULT_CONFIG_SOURCE.is_excluded(target, project.root, (pattern,)) is matched
+
+
+@pytest.mark.parametrize(('pattern', 'path', 'matched'), GLOB_CASES)
+def test_a_template_glob_reads_a_path_as_gitignore_does(
+    project: Project, pattern: str, path: str, matched: bool
+) -> None:
+    project.write(CONFIG_NAME, f"[templates.page]\npaths = ['{pattern}']\n")
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write(path, '# Page\n')))
+    assert (rules.template is not None) is matched
+
+
+def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> None:
+    project.write(PYPROJECT, '[tool.subedit.templates.adr]\npaths = ["docs/adr/*.md"]\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001.md', '# Decision\n')))
+    template = rules.for_language('markdown').template
+    assert template is not None
+    assert template.name == 'adr'
+
+
+@pytest.mark.parametrize(
+    ('body', 'complaint'),
+    [
+        pytest.param('[templates.adr]\nsections = []\n', 'templates.adr.paths: Field required', id='no paths'),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context", content = ["chart"] }]\n',
+            "Input should be 'paragraph', 'list', 'table', 'code', 'quote' or 'image'",
+            id='unknown content',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context" }, { title = "context" }]\n',
+            'context is listed twice among the same sections',
+            id='a title twice',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context", required = true }]\n',
+            'required: is not a setting subedit knows',
+            id='unknown key',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["docs/[z-a].md"]\n',
+            "'docs/[z-a].md' is no glob subedit can read",
+            id='an unreadable path glob',
+        ),
+    ],
+)
+def test_a_template_written_wrong_names_its_mistake(project: Project, body: str, complaint: str) -> None:
+    target = configured(project, body)
+    with pytest.raises(ConfigError, match=re.escape(complaint)):
+        source().resolve(str(target))

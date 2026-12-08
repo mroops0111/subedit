@@ -30,7 +30,8 @@ class Rule(abc.ABC, typing.Generic[UnitT]):
     # The kind of unit the rule reads,
     # so a comment rule never meets a heading and a Markdown rule never meets a docstring.
     surface: type[UnitT]
-    # A rule on where a unit sits in its file, which a fragment such as a Markdown code block has no part in.
+    # A rule on where a unit sits in its file, or on what surrounds it,
+    # which a fragment such as a Markdown code block has no part in.
     reads_whole_file: bool = False
 
     def reads(self, unit: ProseUnit) -> typing.TypeGuard[UnitT]:
@@ -38,6 +39,26 @@ class Rule(abc.ABC, typing.Generic[UnitT]):
 
     @abc.abstractmethod
     def check(self, unit: UnitT, context: RuleContext) -> typing.Iterable[Diagnostic]: ...
+
+    def check_document(self, units: tuple[UnitT, ...], context: RuleContext) -> typing.Iterable[Diagnostic]:
+        """The findings on the units a document holds of the rule's surface, each checked on its own."""
+        for unit in units:
+            yield from self.check(unit, context)
+
+
+class DocumentRule(Rule[UnitT]):
+    """A check on how the units of a document stand together, such as the order of its sections.
+
+    A unit read alone stands for a document of that unit.
+    """
+
+    reads_whole_file = True
+
+    @abc.abstractmethod
+    def check_document(self, units: tuple[UnitT, ...], context: RuleContext) -> typing.Iterable[Diagnostic]: ...
+
+    def check(self, unit: UnitT, context: RuleContext) -> typing.Iterable[Diagnostic]:
+        return self.check_document((unit,), context)
 
 
 class MeasuredRule(Rule[UnitT]):

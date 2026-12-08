@@ -1,21 +1,22 @@
 import dataclasses
-import fnmatch
 import pathlib
 import tomllib
 import typing
 
 from ...domain.models.diagnostic import RuleMetadata
 from ...domain.models.file_type import FileType
+from ...domain.models.markdown_template import MarkdownTemplate
 from ...domain.models.prose_language import ProseLanguage
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
+from .path_glob import matches
 
 
 CONFIG_NAME = 'subedit.toml'
 _PYPROJECT_NAME = 'pyproject.toml'
 # The tables that sit beside [tool.subedit]'s own settings rather than among them.
-_TABLES = ('rules', 'surfaces')
+_TABLES = ('rules', 'surfaces', 'templates')
 
 # A file as it stood when read, by its path, the time it last changed, and its size.
 _FileStamp = tuple[pathlib.Path, int, int]
@@ -33,12 +34,15 @@ class TomlConfigSource:
         formatter_widths: FormatterWidths | None = None,
         fallback_width: int = DEFAULT_LINE_WIDTH,
         file_types: tuple[FileType, ...] = (),
+        template_file_types: tuple[FileType, ...] = (),
     ) -> None:
         self._rules = {metadata.rule_id: metadata for metadata in rules}
         self._available_rule_ids = tuple(self._rules)
         self._formatter_widths = formatter_widths or FormatterWidths({})
         self._fallback_width = fallback_width
         self._file_types = file_types
+        # The types of file a template shapes, which no other file is bound to, whatever its paths match.
+        self._template_file_types = template_file_types
         # Each file read so far and each config parsed from one, by its path, the time it last changed, and its size,
         # so a run over many files reads each once, and every pyproject.toml it passes on the way up once too.
         self._tables: dict[_FileStamp, dict[str, object] | None] = {}
@@ -69,11 +73,7 @@ class TomlConfigSource:
         return config_file.subedit.exclude if config_file else ()
 
     def is_excluded(self, target: pathlib.Path, root: pathlib.Path, patterns: tuple[str, ...]) -> bool:
-        try:
-            relative = target.resolve().relative_to(root.resolve()).as_posix()
-        except ValueError:
-            relative = target.resolve().as_posix()
-        return any(fnmatch.fnmatch(relative, pattern) for pattern in patterns)
+        return matches(target, root, patterns)
 
     def is_adopted(self, path: str) -> bool:
         """Whether a subedit.toml or a pyproject.toml with [tool.subedit] covers the path, as a project opts in."""
@@ -82,6 +82,18 @@ class TomlConfigSource:
     def root_for(self, path: str) -> pathlib.Path:
         config_path = self._locate(pathlib.Path(path))
         return config_path.parent if config_path else pathlib.Path.cwd()
+
+    # A file two templates match would be shaped two ways, which the project has to settle.
+    def _template_for(self, config_file: ConfigFile, path: str) -> MarkdownTemplate | None:
+        if not config_file.templates or self._file_type_for(path) not in self._template_file_types:
+            return None
+        target = pathlib.Path(path)
+        names = [
+            name for name, table in config_file.templates.items() if matches(target, self.root_for(path), table.paths)
+        ]
+        if len(names) > 1:
+            raise ConfigError(f'{path}: templates {" and ".join(names)} both match it, so narrow their paths')
+        return config_file.templates[names[0]].template(names[0]) if names else None
 
     def _read(self, path: str) -> ConfigFile | None:
         config_path = self._locate(pathlib.Path(path))
@@ -203,8 +215,13 @@ class TomlConfigSource:
 
     def _to_rule_set(self, config_file: ConfigFile, path: str) -> RuleSet:
         project = config_file.subedit
+        template = self._template_for(config_file, path)
         project_rules = self._rule_set(
-            config_file, config_file.rules, self._width(config_file, path), prose_language=project.prose_language
+            config_file,
+            config_file.rules,
+            self._width(config_file, path),
+            prose_language=project.prose_language,
+            template=template,
         )
         by_language: dict[str, RuleSet] = {}
         for file_type in self._file_types:
@@ -221,6 +238,7 @@ class TomlConfigSource:
                         width,
                         reads_embedded=bool(section.code_blocks),
                         prose_language=section.over(project).prose_language,
+                        template=template,
                     )
         return dataclasses.replace(project_rules, by_language=by_language)
 
@@ -232,6 +250,7 @@ class TomlConfigSource:
         *,
         reads_embedded: bool = False,
         prose_language: ProseLanguage | None = None,
+        template: MarkdownTemplate | None = None,
     ) -> RuleSet:
         enabled_ids = set(self._available_rule_ids)
         disabled_external_ids: set[str] = set()
@@ -258,6 +277,7 @@ class TomlConfigSource:
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
             prose_language=prose_language,
+            template=template,
         )
 
 

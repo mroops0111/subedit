@@ -29,7 +29,7 @@ Discuss one category per round, in this order, since an earlier answer changes w
 | 2 | Length Limits | `comment-too-long` line counts, `max-subject-width` | Option distributions |
 | 3 | Line Breaks | `min-line-width`, `max-item-words` | Option distributions |
 | 4 | Labels | `max-label-words`, `max-bold-label-words`, `max-full-width-label-characters`, `max-tag-words` | Option distributions |
-| 5 | Conventions | `prose-language`, Title Case `style`, heading `levels`, `exceptions`, `parenthesis-style`, `subject-style` and `types`, `discouraged-word` replacements, `abbreviations`, `exclude` | Findings, commit subjects, the prose itself, and the author |
+| 5 | Conventions | `prose-language`, Title Case `style`, heading `levels`, `exceptions`, `parenthesis-style`, `subject-style` and `types`, `discouraged-word` replacements, `abbreviations`, `exclude`, `[templates.<name>]` | Findings, commit subjects, the prose itself, and the author |
 | 6 | Levels | Each rule as `error`, `warning`, or `off`, and each surface on or off | Findings by rule |
 
 ## Round Format
@@ -67,7 +67,8 @@ Derive each suggestion by these rules, so the same repository always gets the sa
 - **Prose Language**: suggest the language most of the Markdown is written in, per surface where comments or commit messages keep to another, such as English comments beside docs in another language. Name it by its BCP 47 tag, such as `en` or `ja`. Suggest none where the prose mixes languages on purpose.
 - **Commit Style**: suggest `conventional` when most recent subjects open with a type such as `feat:`, and list the types they use. Otherwise suggest `git`.
 - **Exceptions**: suggest a word for `exceptions` only when the Title Case findings flag a name the project writes in lowercase, such as a product or a command.
-- **Exclude**: suggest a path only when its findings are many and it holds prose nobody writes by hand, such as generated docs or test fixtures.
+- **Exclude**: suggest a path only when its findings are many and it holds prose nobody writes by hand, such as generated docs or test fixtures. Write a folder as `docs/generated/`, since a `*` stays inside one folder as in a `.gitignore` file.
+- **Templates**: suggest one only where several Markdown files share a path and most of their level 2 headings, such as one introduction per project. List the headings most of them hold, in the order most of them keep, and mark the rest `optional`. Set `strict = false` when each file adds sections of its own around the shared ones.
 - **Levels**: list only the rules with findings, with the count and one example message in each option's description. Ask with `multiSelect`, as one question for each move a rule can make from its level now, which are to `error`, to `warning`, and `off`, three rules per question. Offer a rule only the moves that change it, so a rule already at `warning` is never offered `warning`. End each question with a Keep option that leaves its rules where they are, so a move only one rule can make still offers two options. Recommend nothing, since how strict to be is the author's call.
 
 ## Writing
