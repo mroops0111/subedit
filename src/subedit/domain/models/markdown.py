@@ -33,11 +33,19 @@ class MarkdownContent(enum.Enum):
     @property
     def described(self) -> str:
         """The kind as a message names one, such as a code block."""
-        return _DESCRIBED_CONTENT.get(self, f'a {self.value}')
-
-
-# A kind whose name reads otherwise in a sentence than a plain article before it.
-_DESCRIBED_CONTENT = {MarkdownContent.CODE: 'a code block', MarkdownContent.IMAGE: 'an image'}
+        match self:
+            case MarkdownContent.PARAGRAPH:
+                return 'a paragraph'
+            case MarkdownContent.LIST:
+                return 'a list'
+            case MarkdownContent.TABLE:
+                return 'a table'
+            case MarkdownContent.CODE:
+                return 'a code block'
+            case MarkdownContent.QUOTE:
+                return 'a quote'
+            case MarkdownContent.IMAGE:
+                return 'an image'
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

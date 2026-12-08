@@ -20,6 +20,17 @@ AVAILABLE = ('mid-clause-break', 'line-too-long', 'line-too-short', 'heading-tit
 
 PYPROJECT = 'pyproject.toml'
 
+DECISION_TEMPLATE = (
+    '[templates.adr]\n'
+    'paths = ["docs/adr/*.md"]\n'
+    'strict = false\n'
+    'sections = [\n'
+    '  { title = "Context", hint = "Say what forces the decision." },\n'
+    '  { title = "Decision", strict = false, sections = [{ title = "Options", optional = true, content = ["table"] }] },\n'
+    '  { title = "Links", optional = true, lead = false },\n'
+    ']\n'
+)
+
 
 def source() -> TomlConfigSource:
     return TomlConfigSource(tuple(rule.metadata for rule in ALL_RULES if rule.metadata.rule_id in AVAILABLE))
@@ -381,18 +392,6 @@ def test_a_config_is_read_again_once_it_changes(project: Project) -> None:
     assert config_source.resolve(str(target)).line_width == 100
 
 
-DECISION_TEMPLATE = (
-    '[templates.adr]\n'
-    'paths = ["docs/adr/*.md"]\n'
-    'strict = false\n'
-    'sections = [\n'
-    '  { title = "Context", hint = "Say what forces the decision." },\n'
-    '  { title = "Decision", strict = false, sections = [{ title = "Options", optional = true, content = ["table"] }] },\n'
-    '  { title = "Links", optional = true, lead = false },\n'
-    ']\n'
-)
-
-
 def test_a_template_binds_to_the_files_its_paths_match(project: Project) -> None:
     project.write(CONFIG_NAME, DECISION_TEMPLATE)
     rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001-use-postgres.md', '# Use Postgres\n')))
@@ -429,17 +428,30 @@ def test_a_file_of_another_type_is_bound_to_no_template(project: Project) -> Non
     assert rules.template is None
 
 
-@pytest.mark.parametrize(
-    ('pattern', 'path', 'matched'),
-    [
-        pytest.param('docs/*.md', 'docs/guide.md', True, id='one folder'),
-        pytest.param('docs/*.md', 'docs/adr/0001.md', False, id='a star stays in its folder'),
-        pytest.param('docs/**/*.md', 'docs/adr/0001.md', True, id='two stars span folders'),
-        pytest.param('docs/**/*.md', 'docs/guide.md', True, id='two stars span no folder'),
-        pytest.param('*.md', 'docs/adr/0001.md', True, id='no slash names a file at any depth'),
-        pytest.param('/README.md', 'docs/README.md', False, id='a leading slash anchors at the root'),
-    ],
-)
+GLOB_CASES = [
+    pytest.param('docs/*.md', 'docs/guide.md', True, id='one folder'),
+    pytest.param('docs/*.md', 'docs/adr/0001.md', False, id='a star stays in its folder'),
+    pytest.param('docs/**/*.md', 'docs/adr/0001.md', True, id='two stars span folders'),
+    pytest.param('docs/**/*.md', 'docs/guide.md', True, id='two stars span no folder'),
+    pytest.param('*.md', 'docs/adr/0001.md', True, id='no slash names a file at any depth'),
+    pytest.param('/README.md', 'docs/README.md', False, id='a leading slash anchors at the root'),
+    pytest.param('docs/adr/', 'docs/adr/0001.md', True, id='a folder takes in what it holds'),
+    pytest.param('vendor', 'vendor/lib/notes.md', True, id='a bare name takes in a folder at any depth'),
+    pytest.param('notes.md/', 'notes.md', False, id='a trailing slash names a folder only'),
+    pytest.param('[!a]*.md', 'docs/b.md', True, id='a negated class'),
+    pytest.param('docs[x/]y.md', 'docs/y.md', False, id='a class never matches a slash'),
+]
+
+
+@pytest.mark.parametrize(('pattern', 'path', 'matched'), GLOB_CASES)
+def test_an_exclude_glob_reads_a_path_as_gitignore_does(
+    project: Project, pattern: str, path: str, matched: bool
+) -> None:
+    target = project.write(path, '# Page\n')
+    assert DEFAULT_CONFIG_SOURCE.is_excluded(target, project.root, (pattern,)) is matched
+
+
+@pytest.mark.parametrize(('pattern', 'path', 'matched'), GLOB_CASES)
 def test_a_template_glob_reads_a_path_as_gitignore_does(
     project: Project, pattern: str, path: str, matched: bool
 ) -> None:
@@ -474,6 +486,16 @@ def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> N
             '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context", required = true }]\n',
             'required: is not a setting subedit knows',
             id='unknown key',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["docs/[z-a].md"]\n',
+            "'docs/[z-a].md' is no glob subedit can read",
+            id='an unreadable path glob',
+        ),
+        pytest.param(
+            '[subedit]\nexclude = ["[/]"]\n',
+            'is no glob subedit can read, since a class names no character but a slash',
+            id='an unreadable exclude glob',
         ),
     ],
 )

@@ -1,7 +1,5 @@
 import dataclasses
-import functools
 import pathlib
-import re
 import tomllib
 import typing
 
@@ -10,9 +8,9 @@ from ...domain.models.file_type import FileType
 from ...domain.models.markdown_template import MarkdownTemplate
 from ...domain.models.prose_language import ProseLanguage
 from ...domain.models.rule_set import DEFAULT_LINE_WIDTH, RuleSet, RuleSettings
-from ..parsers.markdown_parser import MARKDOWN
 from .config_schema import ConfigError, ConfigFile, RuleEntry, RuleTable
 from .formatter_width import FormatterWidths
+from .path_glob import matches
 
 
 CONFIG_NAME = 'subedit.toml'
@@ -36,12 +34,15 @@ class TomlConfigSource:
         formatter_widths: FormatterWidths | None = None,
         fallback_width: int = DEFAULT_LINE_WIDTH,
         file_types: tuple[FileType, ...] = (),
+        template_file_types: tuple[FileType, ...] = (),
     ) -> None:
         self._rules = {metadata.rule_id: metadata for metadata in rules}
         self._available_rule_ids = tuple(self._rules)
         self._formatter_widths = formatter_widths or FormatterWidths({})
         self._fallback_width = fallback_width
         self._file_types = file_types
+        # The types of file a template shapes, which no other file is bound to, whatever its paths match.
+        self._template_file_types = template_file_types
         # Each file read so far and each config parsed from one, by its path, the time it last changed, and its size,
         # so a run over many files reads each once, and every pyproject.toml it passes on the way up once too.
         self._tables: dict[_FileStamp, dict[str, object] | None] = {}
@@ -51,14 +52,7 @@ class TomlConfigSource:
         config_file = self._read(path)
         if config_file is None:
             return self.defaults(path)
-        rule_set = self._to_rule_set(config_file, path)
-        template = self._template_for(config_file, path)
-        if template is None:
-            return rule_set
-        by_language = {
-            language: dataclasses.replace(rules, template=template) for language, rules in rule_set.by_language.items()
-        }
-        return dataclasses.replace(rule_set, template=template, by_language=by_language)
+        return self._to_rule_set(config_file, path)
 
     def defaults(self, path: str = '') -> RuleSet:
         return RuleSet(enabled_rule_ids=frozenset(self._available_rule_ids), line_width=self.default_width(path))
@@ -79,7 +73,7 @@ class TomlConfigSource:
         return config_file.subedit.exclude if config_file else ()
 
     def is_excluded(self, target: pathlib.Path, root: pathlib.Path, patterns: tuple[str, ...]) -> bool:
-        return _matches(target, root, patterns)
+        return matches(target, root, patterns)
 
     def is_adopted(self, path: str) -> bool:
         """Whether a subedit.toml or a pyproject.toml with [tool.subedit] covers the path, as a project opts in."""
@@ -90,14 +84,12 @@ class TomlConfigSource:
         return config_path.parent if config_path else pathlib.Path.cwd()
 
     # A file two templates match would be shaped two ways, which the project has to settle.
-    # A template shapes Markdown, so a file of any other type is bound to none, whatever the paths match.
     def _template_for(self, config_file: ConfigFile, path: str) -> MarkdownTemplate | None:
-        file_type = self._file_type_for(path)
-        if not config_file.templates or file_type is None or file_type.language_id != MARKDOWN.language_id:
+        if not config_file.templates or self._file_type_for(path) not in self._template_file_types:
             return None
         target = pathlib.Path(path)
         names = [
-            name for name, table in config_file.templates.items() if _matches(target, self.root_for(path), table.paths)
+            name for name, table in config_file.templates.items() if matches(target, self.root_for(path), table.paths)
         ]
         if len(names) > 1:
             raise ConfigError(f'{path}: templates {" and ".join(names)} both match it, so narrow their paths')
@@ -223,8 +215,13 @@ class TomlConfigSource:
 
     def _to_rule_set(self, config_file: ConfigFile, path: str) -> RuleSet:
         project = config_file.subedit
+        template = self._template_for(config_file, path)
         project_rules = self._rule_set(
-            config_file, config_file.rules, self._width(config_file, path), prose_language=project.prose_language
+            config_file,
+            config_file.rules,
+            self._width(config_file, path),
+            prose_language=project.prose_language,
+            template=template,
         )
         by_language: dict[str, RuleSet] = {}
         for file_type in self._file_types:
@@ -241,6 +238,7 @@ class TomlConfigSource:
                         width,
                         reads_embedded=bool(section.code_blocks),
                         prose_language=section.over(project).prose_language,
+                        template=template,
                     )
         return dataclasses.replace(project_rules, by_language=by_language)
 
@@ -252,6 +250,7 @@ class TomlConfigSource:
         *,
         reads_embedded: bool = False,
         prose_language: ProseLanguage | None = None,
+        template: MarkdownTemplate | None = None,
     ) -> RuleSet:
         enabled_ids = set(self._available_rule_ids)
         disabled_external_ids: set[str] = set()
@@ -278,47 +277,8 @@ class TomlConfigSource:
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
             prose_language=prose_language,
+            template=template,
         )
-
-
-# A pattern matches a path relative to the project's root, as git and the project's other tools write one.
-def _matches(target: pathlib.Path, root: pathlib.Path, patterns: tuple[str, ...]) -> bool:
-    try:
-        relative = target.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        relative = target.resolve().as_posix()
-    return any(_path_pattern(pattern).fullmatch(relative) for pattern in patterns)
-
-
-# As in a .gitignore file, * and ? stay inside one folder while ** spans any number of them.
-# A pattern without a slash names a file at any depth, and one that opens with a slash only at the root.
-@functools.cache
-def _path_pattern(pattern: str) -> re.Pattern[str]:
-    anchored = '/' in pattern.rstrip('/')
-    pattern = pattern.removeprefix('/')
-    parts: list[str] = [] if anchored else ['(?:.*/)?']
-    index = 0
-    while index < len(pattern):
-        if pattern.startswith('**/', index):
-            parts.append('(?:.*/)?')
-            index += 3
-        elif pattern.startswith('**', index):
-            parts.append('.*')
-            index += 2
-        elif pattern[index] == '*':
-            parts.append('[^/]*')
-            index += 1
-        elif pattern[index] == '?':
-            parts.append('[^/]')
-            index += 1
-        elif pattern[index] == '[' and (close := pattern.find(']', index + 2)) != -1:
-            body = pattern[index + 1 : close]
-            parts.append('[' + ('^' + body[1:] if body.startswith('!') else body).replace('\\', '\\\\') + ']')
-            index = close + 1
-        else:
-            parts.append(re.escape(pattern[index]))
-            index += 1
-    return re.compile(''.join(parts))
 
 
 def _stamp(path: pathlib.Path) -> _FileStamp:

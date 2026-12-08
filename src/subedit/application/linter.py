@@ -8,7 +8,7 @@ from ..domain.models.prose_map import ProseMap
 from ..domain.models.prose_unit import ProseUnit
 from ..domain.models.rule_set import RuleSet
 from ..domain.ports import SourceParser
-from ..domain.ports.rule import DocumentRule, Rule, RuleContext
+from ..domain.ports.rule import Rule, RuleContext
 
 
 class RuleEngine:
@@ -32,13 +32,15 @@ class RuleEngine:
         ]
         diagnostics: list[Diagnostic] = []
         for rule in enabled_rules:
-            read_units = tuple(unit for unit in units if rule.reads(unit))
             # A rule on the document as a whole has something to say of one with no prose, such as an empty stub.
-            if not read_units and not isinstance(rule, DocumentRule):
-                continue
+            read_units = tuple(unit for unit in units if rule.reads(unit))
             for diagnostic in rule.check_document(read_units, context):
                 diagnostics.append(self._with_severity(diagnostic, rule, rule_set))
         return tuple(diagnostics)
+
+    @property
+    def whole_file_rule_ids(self) -> frozenset[str]:
+        return frozenset(rule.metadata.rule_id for rule in self._rules if rule.reads_whole_file)
 
     def _with_severity(self, diagnostic: Diagnostic, rule: Rule[typing.Any], rule_set: RuleSet) -> Diagnostic:
         configured = rule_set.settings_for(rule.metadata.rule_id).severity
@@ -85,6 +87,11 @@ class Linter:
     def __init__(self, parser: SourceParser[ProseUnit], engine: RuleEngine) -> None:
         self._parser = parser
         self._engine = engine
+
+    @property
+    def whole_file_rule_ids(self) -> frozenset[str]:
+        """The rules on a file as a whole, whose findings can sit far from what caused them."""
+        return self._engine.whole_file_rule_ids
 
     def run(self, document: Document, rule_set: RuleSet) -> Report:
         return self.inspect(document, rule_set).report

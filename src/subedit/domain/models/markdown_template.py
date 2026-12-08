@@ -1,7 +1,7 @@
 import bisect
 import dataclasses
+import functools
 import re
-import typing
 
 from .markdown import MarkdownBlock, MarkdownContent
 
@@ -52,33 +52,43 @@ class MarkdownTemplate:
     def __post_init__(self) -> None:
         _check_titles_differ(self.sections)
 
-    def outline(self, units: typing.Iterable[MarkdownBlock]) -> 'TemplateOutline':
-        """How the headings of a document stand against the template, read in order."""
-        headings = tuple(unit for unit in units if unit.is_heading and not unit.quoted and not unit.list_depth)
-        outline = TemplateOutline(anchor=next(iter(headings), None))
-        if self.sections:
-            _compare(self.sections, self.strict, _section_tree(headings), None, outline)
-        return outline
+    def outline(self, units: tuple[MarkdownBlock, ...]) -> 'TemplateOutline':
+        """How the headings of a document stand against the template, read in order.
+
+        Each rule on the template asks for the same document's outline, so the last few are kept.
+        """
+        return _outline(self, units)
 
 
-@dataclasses.dataclass(slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class TemplateOutline:
     """A document's headings matched to the sections of its template."""
 
     # Where a finding on the document as a whole sits, its first heading if it has one.
-    anchor: MarkdownBlock | None
-    matched: list[tuple[MarkdownBlock, TemplateSection]] = dataclasses.field(default_factory=list)
+    anchor: MarkdownBlock | None = None
+    matched: tuple[tuple[MarkdownBlock, TemplateSection], ...] = ()
     # Each section the document leaves out, with the heading of the section that lists it.
-    missing: list[tuple[TemplateSection, MarkdownBlock | None]] = dataclasses.field(default_factory=list)
+    missing: tuple[tuple[TemplateSection, MarkdownBlock | None], ...] = ()
     # Each heading of a section the template does not list where it stands, where it lists the only ones allowed.
-    unexpected: list[MarkdownBlock] = dataclasses.field(default_factory=list)
+    unexpected: tuple[MarkdownBlock, ...] = ()
     # Each heading of a section the document already holds.
-    repeated: list[MarkdownBlock] = dataclasses.field(default_factory=list)
+    repeated: tuple[MarkdownBlock, ...] = ()
     # Each heading out of the template's order, with where it belongs.
-    out_of_order: list['MisplacedSection'] = dataclasses.field(default_factory=list)
+    out_of_order: tuple['MisplacedSection', ...] = ()
 
     def section_for(self, heading: MarkdownBlock) -> TemplateSection | None:
         return next((section for matched, section in self.matched if matched is heading), None)
+
+    def joined(self, other: 'TemplateOutline') -> 'TemplateOutline':
+        """Both outlines in one, as a section's own findings and those of its subsections come together."""
+        return TemplateOutline(
+            anchor=self.anchor or other.anchor,
+            matched=self.matched + other.matched,
+            missing=self.missing + other.missing,
+            unexpected=self.unexpected + other.unexpected,
+            repeated=self.repeated + other.repeated,
+            out_of_order=self.out_of_order + other.out_of_order,
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -88,6 +98,15 @@ class MisplacedSection:
     heading: MarkdownBlock
     neighbor: TemplateSection
     after: bool
+
+
+@functools.lru_cache(maxsize=8)
+def _outline(template: MarkdownTemplate, units: tuple[MarkdownBlock, ...]) -> TemplateOutline:
+    headings = tuple(unit for unit in units if unit.is_heading and not unit.quoted and not unit.list_depth)
+    anchor = TemplateOutline(anchor=next(iter(headings), None))
+    if not template.sections:
+        return anchor
+    return anchor.joined(_compare(template.sections, template.strict, _section_tree(headings), None))
 
 
 @dataclasses.dataclass(slots=True)
@@ -118,29 +137,37 @@ def _compare(
     strict: bool,
     nodes: list[_HeadingNode],
     parent: MarkdownBlock | None,
-    outline: TemplateOutline,
-) -> None:
+) -> TemplateOutline:
     found: set[int] = set()
     placed: list[tuple[MarkdownBlock, int]] = []
+    unexpected: list[MarkdownBlock] = []
+    repeated: list[MarkdownBlock] = []
+    outline = TemplateOutline()
     for node in nodes:
         index = next((index for index, section in enumerate(sections) if section.is_titled(node.heading.text)), None)
         if index is None:
             if strict:
-                outline.unexpected.append(node.heading)
+                unexpected.append(node.heading)
             continue
         if index in found:
-            outline.repeated.append(node.heading)
+            repeated.append(node.heading)
             continue
         found.add(index)
         section = sections[index]
-        outline.matched.append((node.heading, section))
         placed.append((node.heading, index))
+        outline = outline.joined(TemplateOutline(matched=((node.heading, section),)))
         if section.sections:
-            _compare(section.sections, section.strict, node.children, node.heading, outline)
-    outline.missing.extend(
+            outline = outline.joined(_compare(section.sections, section.strict, node.children, node.heading))
+    missing = tuple(
         (section, parent) for index, section in enumerate(sections) if index not in found and not section.optional
     )
-    outline.out_of_order.extend(_misplaced(sections, placed))
+    own = TemplateOutline(
+        missing=missing,
+        unexpected=tuple(unexpected),
+        repeated=tuple(repeated),
+        out_of_order=tuple(_misplaced(sections, placed)),
+    )
+    return outline.joined(own)
 
 
 # The sections in the longest run that keeps the template's order stay put, so a finding names only those to move.

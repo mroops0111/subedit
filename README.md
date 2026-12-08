@@ -434,7 +434,7 @@ A surface's own width applies unless the project sets one. A width chosen for co
 
 A project shapes each kind of Markdown document it keeps, such as a decision record or a release note, with a template under `[templates.<name>]`. The template binds to the files its `paths` match, relative to the config file, and lists the sections each holds in order. A file that two templates match stops subedit with an error, so each file has one shape.
 
-A glob reads a path as a `.gitignore` file does. A `*` or a `?` stays inside one folder, and `**` spans any number of them. A glob with no slash, such as `*.md`, names a file at any depth, and one that opens with a slash, such as `/README.md`, only at the root. So `docs/*.md` leaves out `docs/adr/0001.md`, which `docs/**/*.md` takes in.
+A glob reads a path as a `.gitignore` file does. A `*` or a `?` stays inside one folder, and `**` spans any number of them. A glob with no slash, such as `*.md`, names a file at any depth, and one that opens with a slash, such as `/README.md`, only at the root. A glob that names a folder takes in every file the folder holds, and one that ends in a slash names a folder only. So `docs/*.md` leaves out `docs/adr/0001.md`, which `docs/**/*.md` and `docs/adr/` take in.
 
 ```toml
 [templates.adr]

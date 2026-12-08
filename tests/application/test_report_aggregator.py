@@ -21,6 +21,7 @@ from subedit.domain import (
     SourceRange,
     apply_edits,
 )
+from subedit.domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from subedit.infrastructure import ALL_RULES, DEFAULT_PARSER, PATH_ALIASES, AutoCorrectLinter, ValeLinter
 
 
@@ -314,6 +315,34 @@ def test_a_baseline_keeps_the_findings_in_prose_the_change_touched() -> None:
 def test_a_changed_line_brings_in_the_whole_unit_it_belongs_to() -> None:
     baseline = TWO_BROKEN_PARAGRAPHS.replace('reload it, a cold read stalls.', 'reload it.')
     assert changed_lines(baseline) == [3], 'a reflow reads the paragraph whole, from the line above the change'
+
+
+DECISION_RECORD = MarkdownTemplate('adr', (TemplateSection('Context'), TemplateSection('Consequences')))
+DECISION = '# Use Postgres\n\nWe pick one.\n\n## Context\n\nWe need a store.\n\n## Consequences\n\nWe run backups.\n'
+WITHOUT_CONTEXT = DECISION.replace('## Context\n\nWe need a store.\n\n', '')
+
+
+def found_since(text: str, baseline: str) -> list[str]:
+    changed = dataclasses.replace(document(text, 'markdown'), baseline=Baseline(baseline))
+    return found(lint(changed, dataclasses.replace(rule_set(), template=DECISION_RECORD)))
+
+
+def test_a_finding_on_the_whole_file_the_baseline_lacked_is_kept_far_from_the_change() -> None:
+    assert found_since(WITHOUT_CONTEXT, DECISION) == ['missing-section']
+
+
+def test_a_finding_on_the_whole_file_the_baseline_had_is_not_the_change_s() -> None:
+    edited = WITHOUT_CONTEXT.replace('We run backups.', 'We run nightly backups.')
+    assert found_since(edited, WITHOUT_CONTEXT) == []
+
+
+def test_a_finding_like_one_the_change_made_stays_out_where_nothing_changed() -> None:
+    before = '# Doc\n\nLead.\n\n## Alpha Part\n\nSome text.\n\n## Omega Part\n\n- one\n'
+    after = before.replace('Some text.\n', '- two\n')
+    changed = dataclasses.replace(document(after, 'markdown'), baseline=Baseline(before))
+    report = lint(changed)
+    omega = after.index('Omega')
+    assert all(item.range.start < omega for item in report.diagnostics), 'the list under Omega was there before'
 
 
 def test_a_document_without_a_baseline_keeps_every_finding() -> None:

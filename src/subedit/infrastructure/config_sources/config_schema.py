@@ -6,6 +6,7 @@ from ...domain.models.diagnostic import SEVERITY_BY_NAME, Severity
 from ...domain.models.markdown import MarkdownContent
 from ...domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from ...domain.models.prose_language import ProseLanguage
+from .path_glob import compile_pattern
 
 
 _SeverityName = typing.Literal['error', 'warning', 'suggestion']
@@ -71,6 +72,11 @@ class SubeditSection(SharedSettings):
     # Each is written with its period, as in Dept., since the case and the period are matched as written.
     abbreviations: tuple[str, ...] = ()
 
+    @pydantic.field_validator('exclude')
+    @classmethod
+    def _readable_globs(cls, patterns: tuple[str, ...]) -> tuple[str, ...]:
+        return _read_globs(patterns)
+
     @pydantic.field_validator('abbreviations')
     @classmethod
     def _written_with_a_period(cls, abbreviations: tuple[str, ...]) -> tuple[str, ...]:
@@ -128,8 +134,14 @@ class TemplateTable(pydantic.BaseModel):
     sections: tuple[TemplateSectionTable, ...] = ()
     strict: bool = True
 
+    @pydantic.field_validator('paths')
+    @classmethod
+    def _readable_globs(cls, patterns: tuple[str, ...]) -> tuple[str, ...]:
+        return _read_globs(patterns)
+
+    # Building the template checks it, since a template refuses a title listed twice among the same sections.
     @pydantic.model_validator(mode='after')
-    def _titles_differ(self) -> 'TemplateTable':
+    def _buildable(self) -> 'TemplateTable':
         self.template('')
         return self
 
@@ -167,6 +179,12 @@ class ConfigFile(pydantic.BaseModel):
         except pydantic.ValidationError as error:
             details = [detail for detail in error.errors() if _matches_what_was_written(detail)]
             raise ConfigError('; '.join(_describe(detail) for detail in details)) from None
+
+
+def _read_globs(patterns: tuple[str, ...]) -> tuple[str, ...]:
+    for pattern in patterns:
+        compile_pattern(pattern)
+    return patterns
 
 
 # A rule or surface entry is a word or a table, and pydantic reports both branches, so only the one written stays.

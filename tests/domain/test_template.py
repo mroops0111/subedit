@@ -4,7 +4,7 @@ import pytest
 from factories import lint, markdown, rule_ids
 from factories import rule_set as enabling
 
-from subedit.domain import Baseline, Diagnostic, Document, RuleSet
+from subedit.domain import Diagnostic, RuleSet
 from subedit.domain.models.markdown import MarkdownContent
 from subedit.domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from subedit.infrastructure import MARKDOWN_RULES, TEMPLATE_RULES
@@ -50,10 +50,6 @@ def found_ids(text: str, rules: RuleSet | None = None) -> list[str]:
     return [item.rule_id for item in findings(text, rules)]
 
 
-def found_ids_of(document: Document) -> list[str]:
-    return [item.rule_id for item in lint(document, templated(), RULES).diagnostics if item.rule_id in SHAPE_RULE_IDS]
-
-
 def test_a_document_that_follows_its_template_passes() -> None:
     assert findings(COMPLETE) == []
 
@@ -90,7 +86,7 @@ def test_a_section_the_template_does_not_list_is_unexpected() -> None:
 def test_a_section_written_twice_is_unexpected_the_second_time() -> None:
     repeated = findings(COMPLETE + '\n## Consequences\n\nMore.\n')
     assert [item.rule_id for item in repeated] == ['unexpected-section']
-    assert 'already holds a Consequences section' in repeated[0].message
+    assert 'already holds the Consequences section' in repeated[0].message
 
 
 def test_a_template_not_strict_lets_other_sections_sit_among_its_own() -> None:
@@ -154,20 +150,6 @@ def test_an_empty_document_misses_every_section() -> None:
     assert found_ids('') == ['missing-section'] * 3
 
 
-def test_a_section_removed_since_the_baseline_is_reported_though_no_line_near_it_changed() -> None:
-    removed = COMPLETE.replace('## Context\n\nWe need one store.\n\n', '')
-    changed = dataclasses.replace(markdown(removed), baseline=Baseline(COMPLETE))
-    assert found_ids_of(changed) == ['missing-section']
-
-
-def test_a_section_missing_from_the_baseline_too_is_not_the_change_s() -> None:
-    removed = COMPLETE.replace('## Context\n\nWe need one store.\n\n', '')
-    edited = dataclasses.replace(
-        markdown(removed.replace('We run backups.', 'We run nightly backups.')), baseline=Baseline(removed)
-    )
-    assert found_ids_of(edited) == []
-
-
 def test_a_section_lacking_the_content_it_asks_for_is_reported() -> None:
     no_table = COMPLETE.replace('\n| Option | Cost |\n| --- | --- |\n| Postgres | Low |\n', '')
     lacking = findings(no_table)
@@ -182,6 +164,8 @@ def test_a_section_lacking_the_content_it_asks_for_is_reported() -> None:
         pytest.param('[![Diagram](diagram.png)](diagram.png)\n', MarkdownContent.IMAGE, id='image in a link'),
         pytest.param('**![Diagram](diagram.png)**\n', MarkdownContent.IMAGE, id='image in emphasis'),
         pytest.param('<img src="diagram.png" width="400">\n', MarkdownContent.IMAGE, id='image in HTML'),
+        pytest.param('[<img src="diagram.png">](diagram.png)\n', MarkdownContent.IMAGE, id='HTML image in a link'),
+        pytest.param('[![CI][badge]][build]\n', MarkdownContent.IMAGE, id='image by reference'),
         pytest.param('```sh\nmake\n```\n', MarkdownContent.CODE, id='code'),
         pytest.param('> Quoted.\n', MarkdownContent.QUOTE, id='quote'),
         pytest.param('![Diagram](diagram.png)\n', MarkdownContent.IMAGE, id='image'),

@@ -109,6 +109,7 @@ DEFAULT_CONFIG_SOURCE = TomlConfigSource(
         {extension: language.width_settings for language in LANGUAGES for extension in language.extensions}
     ),
     file_types=FILE_TYPES,
+    template_file_types=MarkdownParser().file_types,
 )
 
 

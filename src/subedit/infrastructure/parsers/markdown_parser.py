@@ -23,7 +23,7 @@ _HEADINGS = frozenset({'atx_heading', 'setext_heading'})
 _CLOSING_SEQUENCE = re.compile(rb'(?:^|[ \t]+)#+[ \t]*$')
 
 # What is left of a link or an emphasis once the image inside it is taken out, and the HTML around a block's words.
-_MARKUP_LEFT_BY_IMAGES = re.compile(rb'\[\s*\]\([^)]*\)|[*_~\[\]]')
+_MARKUP_LEFT_BY_IMAGES = re.compile(rb'\[\s*\](?:\([^)]*\)|\[[^\]]*\])|[*_~\[\]]')
 _HTML_COMMENT = re.compile(rb'<!--.*?-->', re.DOTALL)
 _HTML_TAG = re.compile(rb'<[^>]*>')
 _HTML_IMAGE = re.compile(rb'<img\b', re.IGNORECASE)
@@ -204,7 +204,7 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
         if inline is None:
             return ()
         text = source_bytes[inline.start_byte : inline.end_byte]
-        images = _images_in(Parser(_INLINE_LANGUAGE).parse(text).root_node)
+        images = _images_in(Parser(_INLINE_LANGUAGE).parse(text).root_node, text)
         remainder = bytearray(text)
         for image in images:
             remainder[image.start_byte : image.end_byte] = b' ' * (image.end_byte - image.start_byte)
@@ -290,10 +290,11 @@ def _column(source_bytes: bytes, offset: int) -> int:
     return offset - (source_bytes.rfind(b'\n', 0, offset) + 1)
 
 
-def _images_in(node: Node) -> list[Node]:
-    if node.type == 'image':
+# An image is Markdown's own, or an img tag written in HTML among the text.
+def _images_in(node: Node, text: bytes) -> list[Node]:
+    if node.type == 'image' or (node.type == 'html_tag' and _HTML_IMAGE.match(text, node.start_byte)):
         return [node]
-    return [image for child in node.children for image in _images_in(child)]
+    return [image for child in node.children for image in _images_in(child, text)]
 
 
 # An HTML block reads as a sentence where it holds text, such as a summary,
