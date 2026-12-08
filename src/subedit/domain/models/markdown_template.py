@@ -2,7 +2,7 @@ import bisect
 import dataclasses
 import re
 
-from .markdown import MarkdownBlock, MarkdownContent
+from .markdown import MarkdownBlock, MarkdownContent, document_title
 
 
 # The delimiters of emphasis, strikethrough, and code, an underscore only where it opens or closes a word.
@@ -111,7 +111,7 @@ class _HeadingNode:
 def _section_tree(headings: tuple[MarkdownBlock, ...]) -> list[_HeadingNode]:
     roots: list[_HeadingNode] = []
     stack: list[_HeadingNode] = []
-    title = next((heading for heading in headings if heading.level == 1), None)
+    title = document_title(headings)
     for heading in headings:
         if heading is title:
             continue

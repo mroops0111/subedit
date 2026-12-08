@@ -2,6 +2,7 @@ import dataclasses
 import enum
 import itertools
 import re
+import typing
 
 from .characters import line_joiner
 from .position import SourceRange
@@ -146,3 +147,11 @@ class MarkdownBlock(ProseUnit):
 
     def as_edit(self, new_text: str) -> TextEdit:
         return TextEdit(self.range, new_text)
+
+
+def document_title(units: typing.Iterable[MarkdownBlock]) -> MarkdownBlock | None:
+    """The heading that titles a document, its first level 1 heading outside a list or a quote."""
+    return next(
+        (unit for unit in units if unit.is_heading and unit.level == 1 and not unit.quoted and not unit.list_depth),
+        None,
+    )

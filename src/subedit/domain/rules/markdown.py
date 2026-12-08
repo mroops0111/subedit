@@ -2,7 +2,7 @@ import re
 import typing
 
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata
-from ..models.markdown import MarkdownBlock, MarkdownBlockKind
+from ..models.markdown import MarkdownBlock, MarkdownBlockKind, document_title
 from ..models.rule_option import HEADING_LEVELS, ChoiceOption, HeadingLevelsOption, WordsOption
 from ..models.rule_set import RuleSettings
 from ..models.title_case import TITLE_CASE_STYLES, TitleCaseStyle, capitalized_ambiguous_words, title_case
@@ -146,10 +146,16 @@ class MissingLeadSentenceRule(Rule[MarkdownBlock]):
         )
 
     def check_document(self, units: tuple[MarkdownBlock, ...], context: RuleContext) -> typing.Iterable[Diagnostic]:
-        """The findings on each heading, but one whose template section may open straight into a block."""
+        """The findings on each heading but the document's title, and one whose template section may open into a block.
+
+        A title often opens into badges or a logo, and the document's first paragraph frames the whole of it.
+        """
         template = context.rule_set.template
         outline = template.outline(units) if template is not None else None
+        title = document_title(units)
         for unit in units:
+            if unit is title:
+                continue
             section = outline.section_for(unit) if outline is not None else None
             if section is None or section.lead:
                 yield from self.check(unit, context)

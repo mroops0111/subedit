@@ -96,7 +96,7 @@ These rules check where documentation lives, how much of it there is, and how a 
 | `signature-restating-tag` | A doc comment section that restates types the signature already carries, such as `Args:` or `@param` | `comments` | Rewrite | `error` | None |
 | `file-header-comment` | A banner comment opening the file before its first declaration | `comments` | Rewrite | `warning` | None |
 | `comment-too-long` | A comment long enough to restate the code below it | `comments` | Rewrite | `warning` | `max-plain-lines` (4), `max-internal-doc-lines` (13), `max-public-doc-lines` (20) |
-| `missing-lead-sentence` | A heading that opens straight into a block, such as a list, a table, or an image, with no sentence to frame it | `markdown` | Rewrite | `error` | None |
+| `missing-lead-sentence` | A heading other than the document's title that opens straight into a block, such as a list, a table, or an image, with no sentence to frame it | `markdown` | Rewrite | `error` | None |
 
 The `comment-too-long` limits are line counts, for a plain comment and for a doc comment on an internal or a public symbol, set from the 95th percentile of a measured corpus. `subedit stats` reports the same percentiles for your repository, and does so for every count a rule takes.
 

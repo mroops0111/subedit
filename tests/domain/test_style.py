@@ -315,6 +315,12 @@ def test_a_heading_straight_into_a_block_needs_a_lead_sentence(block: str) -> No
     assert 'missing-lead-sentence' not in ids(markdown(f'## Transport\n\nThere are two.\n\n{block}'))
 
 
+def test_the_title_may_open_straight_into_badges_but_a_later_level_1_heading_may_not() -> None:
+    badges = '[![CI](ci.svg)](ci) [![PyPI](pypi.svg)](pypi)\n'
+    assert 'missing-lead-sentence' not in ids(markdown(f'# Project\n\n{badges}\nA linter.\n'))
+    assert ids(markdown(f'# Project\n\nA linter.\n\n# Appendix\n\n{badges}')).count('missing-lead-sentence') == 1
+
+
 def test_html_holding_words_frames_the_block_after_it() -> None:
     text = '## Settings\n\n<details>\n<summary>What each key sets</summary>\n\n| Key | Default |\n| --- | --- |\n| a | b |\n'
     assert 'missing-lead-sentence' not in ids(markdown(text))
