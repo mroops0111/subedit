@@ -32,7 +32,8 @@ class RuleEngine:
         ]
         diagnostics: list[Diagnostic] = []
         for rule in enabled_rules:
-            # A rule on the document as a whole has something to say of one with no prose, such as an empty stub.
+            # Every rule runs though it reads no unit,
+            # since one on the whole document has something to say of an empty stub.
             read_units = tuple(unit for unit in units if rule.reads(unit))
             for diagnostic in rule.check_document(read_units, context):
                 diagnostics.append(self._with_severity(diagnostic, rule, rule_set))

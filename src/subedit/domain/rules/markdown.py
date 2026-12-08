@@ -129,6 +129,8 @@ class MissingLeadSentenceRule(Rule[MarkdownBlock]):
         fix_kind=FixKind.REWRITE,
     )
     surface = MarkdownBlock
+    # The finding sits on the heading, though it is the block below that opens the section.
+    reads_whole_file = True
 
     def check(self, unit: MarkdownBlock, context: RuleContext) -> typing.Iterable[Diagnostic]:
         if not unit.opens_without_lead:

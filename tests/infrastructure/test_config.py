@@ -32,6 +32,26 @@ DECISION_TEMPLATE = (
 )
 
 
+GLOB_CASES = [
+    pytest.param('docs/*.md', 'docs/guide.md', True, id='one folder'),
+    pytest.param('docs/*.md', 'docs/adr/0001.md', False, id='a star stays in its folder'),
+    pytest.param('docs/**/*.md', 'docs/adr/0001.md', True, id='two stars span folders'),
+    pytest.param('docs/**/*.md', 'docs/guide.md', True, id='two stars span no folder'),
+    pytest.param('*.md', 'docs/adr/0001.md', True, id='no slash names a file at any depth'),
+    pytest.param('/README.md', 'docs/README.md', False, id='a leading slash anchors at the root'),
+    pytest.param('docs/adr/', 'docs/adr/0001.md', True, id='a folder takes in what it holds'),
+    pytest.param('vendor', 'vendor/lib/notes.md', True, id='a bare name takes in a folder at any depth'),
+    pytest.param('notes.md/', 'notes.md', False, id='a trailing slash names a folder only'),
+    pytest.param('[!a]*.md', 'docs/b.md', True, id='a negated class'),
+    pytest.param('docs[x/]y.md', 'docs/y.md', False, id='a class never matches a slash'),
+    pytest.param('docs[^x]y.md', 'docs/y.md', False, id='a class negated with a caret never matches a slash'),
+    pytest.param('docs[+-0]y.md', 'docs/y.md', False, id='a range never matches a slash'),
+    pytest.param('[!]a]*.md', 'b.md', True, id='a bracket first in a class is a member'),
+    pytest.param('[[:digit:]]*.md', '1-notes.md', True, id='a named class'),
+    pytest.param('a\\*b.md', 'axb.md', False, id='a backslash makes a star literal'),
+]
+
+
 def source() -> TomlConfigSource:
     return TomlConfigSource(tuple(rule.metadata for rule in ALL_RULES if rule.metadata.rule_id in AVAILABLE))
 
@@ -147,6 +167,11 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
             id='renamed option',
         ),
         pytest.param('[rules\n', "Expected ']'", id='broken toml'),
+        pytest.param(
+            '[subedit]\nexclude = ["[[:bogus:]]"]\n',
+            "subedit.exclude: '[[:bogus:]]' is no glob subedit can read, since it names no class called bogus",
+            id='an unreadable exclude glob',
+        ),
     ],
 )
 def test_a_config_written_wrong_names_its_file_and_mistake(project: Project, body: str, complaint: str) -> None:
@@ -428,21 +453,6 @@ def test_a_file_of_another_type_is_bound_to_no_template(project: Project) -> Non
     assert rules.template is None
 
 
-GLOB_CASES = [
-    pytest.param('docs/*.md', 'docs/guide.md', True, id='one folder'),
-    pytest.param('docs/*.md', 'docs/adr/0001.md', False, id='a star stays in its folder'),
-    pytest.param('docs/**/*.md', 'docs/adr/0001.md', True, id='two stars span folders'),
-    pytest.param('docs/**/*.md', 'docs/guide.md', True, id='two stars span no folder'),
-    pytest.param('*.md', 'docs/adr/0001.md', True, id='no slash names a file at any depth'),
-    pytest.param('/README.md', 'docs/README.md', False, id='a leading slash anchors at the root'),
-    pytest.param('docs/adr/', 'docs/adr/0001.md', True, id='a folder takes in what it holds'),
-    pytest.param('vendor', 'vendor/lib/notes.md', True, id='a bare name takes in a folder at any depth'),
-    pytest.param('notes.md/', 'notes.md', False, id='a trailing slash names a folder only'),
-    pytest.param('[!a]*.md', 'docs/b.md', True, id='a negated class'),
-    pytest.param('docs[x/]y.md', 'docs/y.md', False, id='a class never matches a slash'),
-]
-
-
 @pytest.mark.parametrize(('pattern', 'path', 'matched'), GLOB_CASES)
 def test_an_exclude_glob_reads_a_path_as_gitignore_does(
     project: Project, pattern: str, path: str, matched: bool
@@ -455,7 +465,7 @@ def test_an_exclude_glob_reads_a_path_as_gitignore_does(
 def test_a_template_glob_reads_a_path_as_gitignore_does(
     project: Project, pattern: str, path: str, matched: bool
 ) -> None:
-    project.write(CONFIG_NAME, f'[templates.page]\npaths = ["{pattern}"]\n')
+    project.write(CONFIG_NAME, f"[templates.page]\npaths = ['{pattern}']\n")
     rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write(path, '# Page\n')))
     assert (rules.template is not None) is matched
 
@@ -491,11 +501,6 @@ def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> N
             '[templates.adr]\npaths = ["docs/[z-a].md"]\n',
             "'docs/[z-a].md' is no glob subedit can read",
             id='an unreadable path glob',
-        ),
-        pytest.param(
-            '[subedit]\nexclude = ["[/]"]\n',
-            'is no glob subedit can read, since a class names no character but a slash',
-            id='an unreadable exclude glob',
         ),
     ],
 )

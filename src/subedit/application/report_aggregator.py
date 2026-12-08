@@ -51,7 +51,8 @@ class ReportAggregator:
             return ()
         earlier = dataclasses.replace(document, text=baseline.text, baseline=None)
         earlier_rules = dataclasses.replace(rule_set, enabled_rule_ids=whole_file_ids)
-        return _new_since(findings, self._linter.inspect(earlier, earlier_rules).report)
+        earlier_report = self._linter.inspect(earlier, earlier_rules).report
+        return _new_since(findings, document, earlier_report, earlier)
 
     def _external_report(self, document: Document, prose_map: ProseMap, rule_set: RuleSet) -> Report:
         # A checker keeps only what it finds in prose, so a file with none, such as a lock file, skips them all.
@@ -94,17 +95,24 @@ def _within_change(
     return dataclasses.replace(report, diagnostics=kept)
 
 
-# A finding is known by what it says rather than where, since a change above it moves it.
-def _new_since(findings: tuple[Diagnostic, ...], earlier_report: Report) -> tuple[Diagnostic, ...]:
-    earlier = collections.Counter((item.rule_id, item.message) for item in earlier_report.diagnostics)
+# A finding is known by what it says and the text it sits on rather than where, since a change above it moves it.
+def _new_since(
+    findings: tuple[Diagnostic, ...], document: Document, earlier_report: Report, earlier: Document
+) -> tuple[Diagnostic, ...]:
+    remaining = collections.Counter(_identity(item, earlier) for item in earlier_report.diagnostics)
     new: list[Diagnostic] = []
     for diagnostic in findings:
-        identity = (diagnostic.rule_id, diagnostic.message)
-        if earlier[identity] > 0:
-            earlier[identity] -= 1
+        identity = _identity(diagnostic, document)
+        if remaining[identity] > 0:
+            remaining[identity] -= 1
         else:
             new.append(diagnostic)
     return tuple(new)
+
+
+def _identity(diagnostic: Diagnostic, document: Document) -> tuple[str, str, bytes]:
+    text = document.text.encode('utf-8')[diagnostic.range.start : diagnostic.range.end]
+    return diagnostic.rule_id, diagnostic.message, text
 
 
 def _reaches(found: SourceRange, region: SourceRange) -> bool:

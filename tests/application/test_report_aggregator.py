@@ -336,13 +336,14 @@ def test_a_finding_on_the_whole_file_the_baseline_had_is_not_the_change_s() -> N
     assert found_since(edited, WITHOUT_CONTEXT) == []
 
 
-def test_a_finding_like_one_the_change_made_stays_out_where_nothing_changed() -> None:
+def test_a_heading_the_change_opened_into_a_block_is_reported_and_its_twin_is_not() -> None:
     before = '# Doc\n\nLead.\n\n## Alpha Part\n\nSome text.\n\n## Omega Part\n\n- one\n'
     after = before.replace('Some text.\n', '- two\n')
     changed = dataclasses.replace(document(after, 'markdown'), baseline=Baseline(before))
-    report = lint(changed)
-    omega = after.index('Omega')
-    assert all(item.range.start < omega for item in report.diagnostics), 'the list under Omega was there before'
+    leads = [item for item in lint(changed).diagnostics if item.rule_id == 'missing-lead-sentence']
+    assert [after[item.range.start : item.range.end] for item in leads] == ['Alpha Part'], (
+        'the list under Omega was there before'
+    )
 
 
 def test_a_document_without_a_baseline_keeps_every_finding() -> None:

@@ -191,6 +191,12 @@ def test_a_template_section_may_open_straight_into_a_block() -> None:
     assert findings(COMPLETE + '\n## Links\n\n- https://example.com\n') == []
 
 
+def test_a_template_section_may_open_straight_into_a_block_in_each_of_two_like_documents() -> None:
+    links = COMPLETE + '\n## Links\n\n- https://example.com\n'
+    assert findings(links) == []
+    assert findings(links) == [], 'a second document with the same text is read as the first'
+
+
 def test_a_template_section_still_asks_for_a_lead_by_default() -> None:
     assert found_ids(COMPLETE.replace('We run backups.\n', '- We run backups.\n')) == ['missing-lead-sentence']
 
