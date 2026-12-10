@@ -3,6 +3,8 @@ import importlib.machinery
 import importlib.util
 import pathlib
 import shutil
+import subprocess
+import typing
 
 import autocorrect_py
 import pytest
@@ -459,3 +461,51 @@ def test_a_document_without_a_baseline_keeps_every_finding() -> None:
         document(TWO_BROKEN_PARAGRAPHS, 'markdown'), rule_set()
     )
     assert len(report.diagnostics) == 2
+
+
+class RecordingLinter(StubLinter):
+    def __init__(self) -> None:
+        super().__init__('recording')
+        self.read: list[str] = []
+
+    def read_ahead(self, documents: typing.Sequence[Document]) -> None:
+        self.read.extend(document.path.name for document in documents)
+
+
+def test_reading_ahead_skips_a_document_whose_surface_is_off() -> None:
+    linter = RecordingLinter()
+    aggregator = ReportAggregator(Linter(DEFAULT_PARSER, RuleEngine(ALL_RULES)), (linter,))
+    on = Document(uri='file:///on.py', text='# note\n', language_id='python')
+    off = Document(uri='file:///off.md', text='Note.\n', language_id='markdown')
+    rules = dataclasses.replace(
+        rule_set(), by_language={'markdown': RuleSet(enabled_rule_ids=frozenset(), is_off=True)}
+    )
+    aggregator.read_ahead((on, off), lambda _: rules)
+    assert linter.read == ['on.py']
+
+
+@pytest.mark.skipif(shutil.which('vale') is None, reason='vale is not installed')
+def test_vale_reads_many_files_in_one_run_and_lints_alone_a_text_ahead_of_its_file(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = {f'probe{index}.py': f'# note {index}; with a semicolon.\nx = {index}\n' for index in range(3)}
+    documents = [
+        Document(uri=project.write(name, text).resolve().as_uri(), text=text, language_id='python')
+        for name, text in texts.items()
+    ]
+    edited = documents[0].with_text('# an edited note; with two; semicolons.\nx = 0\n')
+    calls: list[list[str]] = []
+    run = subprocess.run
+
+    def counted(arguments: list[str], **options: typing.Any) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        return run(arguments, **options)
+
+    monkeypatch.setattr('subprocess.run', counted)
+    linter = ValeLinter()
+    linter.read_ahead(documents)
+    read_ahead_calls = len(calls)
+    found = [linter.run(document, ProseMap()) for document in (edited, *documents[1:])]
+    assert read_ahead_calls <= 2, 'one run reads every file, and a second only when the bundled config stands in'
+    assert len(calls) - read_ahead_calls <= 2, 'only the edited text, ahead of its file, runs alone'
+    assert [sum('Semicolon' in item.rule_id for item in items) for items in found] == [2, 1, 1]

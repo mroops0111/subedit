@@ -1,4 +1,5 @@
 import abc
+import typing
 
 from ..models.diagnostic import Diagnostic
 from ..models.document import Document
@@ -19,3 +20,6 @@ class ExternalLinter(abc.ABC):
 
     def prepare(self) -> None:  # noqa: B027, an optional hook rather than a required one
         """Fetch what the tool needs, for a caller that can afford to wait. Most tools need nothing."""
+
+    def read_ahead(self, documents: typing.Sequence[Document]) -> None:  # noqa: B027, an optional hook
+        """Read many documents at once, ahead of a run on each, for a tool that starts slowly. Most tools need not."""
