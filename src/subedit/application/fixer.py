@@ -1,4 +1,5 @@
 import dataclasses
+import typing
 
 from ..domain.models.diagnostic import Diagnostic, FixKind, Report
 from ..domain.models.document import Document
@@ -42,6 +43,10 @@ class Fixer:
         # External findings join every round, so an edit they carry is applied like a native one.
         self._aggregator = ReportAggregator(linter, external_linters)
         self._max_rounds = max_rounds
+
+    def read_ahead(self, documents: typing.Sequence[Document], rules_for: typing.Callable[[Document], RuleSet]) -> None:
+        """Let each checker read the documents a run will fix all at once, which serves each one's first round."""
+        self._aggregator.read_ahead(documents, rules_for)
 
     def run(self, document: Document, rule_set: RuleSet) -> FixResult:
         working_document = document
