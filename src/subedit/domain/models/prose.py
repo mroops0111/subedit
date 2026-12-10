@@ -57,6 +57,8 @@ class Sentence:
 
     text: str
     offset: int
+    # Whether a terminal mark closes it, which text such as a terse note left at the end of its prose lacks.
+    is_terminated: bool = True
 
     @property
     def end(self) -> int:
@@ -307,7 +309,7 @@ class Prose:
             while start < len(text) and text[start] == ' ':
                 start += 1
         if start < len(text):
-            found_sentences.append(Sentence(text[start:].strip(), start))
+            found_sentences.append(Sentence(text[start:].strip(), start, is_terminated=False))
         return tuple(sentence for sentence in found_sentences if sentence.text)
 
     # A period inside brackets, as in an ellipsis closing a list of examples, ends no sentence outside them.

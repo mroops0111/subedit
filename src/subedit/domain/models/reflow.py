@@ -80,18 +80,30 @@ def break_cost(lines: tuple[str, ...], item_words: int) -> int:
     )
 
 
-def line_shared_by(lines: tuple[str, ...], sentences: tuple[Sentence, ...]) -> str | None:
-    """The line the first sentence shares with the whole sentences after it, if the author wrote one.
+def pack_sentences(
+    lines: tuple[str, ...], sentences: tuple[Sentence, ...], budgets: tuple[int, int]
+) -> tuple[str, ...]:
+    """Set sentences that each fit a line on as few lines as hold them, each line filled before the next begins.
 
-    A line filled with several short sentences, each whole, reads as well as one sentence a line,
-    so it stays while it fits.
+    The author's lines stay when they hold the same sentences whole, on no more lines, each within its budget.
     """
-    for start, line in zip(line_starts(lines), lines, strict=True):
-        if start == sentences[0].offset:
-            end = start + len(line)
-            ending_here = [sentence for sentence in sentences[1:] if sentence.end == end]
-            return line if ending_here and sentences[0].end < end else None
-    return None
+    if not sentences:
+        return ()
+    first_budget, body_budget = budgets
+    packed: list[str] = []
+    current_line = ''
+    for sentence in sentences:
+        candidate = join_lines((current_line, sentence.text)) if current_line else sentence.text
+        if current_line and text_width(candidate) > (body_budget if packed else first_budget):
+            packed.append(current_line)
+            current_line = sentence.text
+        else:
+            current_line = candidate
+    packed.append(current_line)
+    given_lines = _lines_holding_whole(lines, sentences)
+    if given_lines is not None and len(given_lines) <= len(packed) and fits(given_lines, budgets):
+        return given_lines
+    return tuple(packed)
 
 
 def occupied_lines(lines: tuple[str, ...], sentence: Sentence) -> tuple[str, ...] | None:
@@ -119,13 +131,13 @@ def keeps_given(
     """
     # A colon ending a line in mid sentence is a rewrite finding, so its layout waits for that rewrite.
     if _breaks_at_a_colon(given_lines):
-        return _fits(given_lines, budgets)
+        return fits(given_lines, budgets)
     return len(given_lines) == len(best_lines) and is_legal(given_lines, budgets, stub_floor)
 
 
 def is_legal(lines: tuple[str, ...], budgets: tuple[int, int], stub_floor: int) -> bool:
     """Whether a layout fits its budgets, strands no stub, and breaks only at clause commas."""
-    if not _fits(lines, budgets):
+    if not fits(lines, budgets):
         return False
     if len(lines) == 1:
         return True
@@ -133,6 +145,12 @@ def is_legal(lines: tuple[str, ...], budgets: tuple[int, int], stub_floor: int) 
         return False
     breaks = set(comma_breaks(join_lines(lines)))
     return all(line_end in breaks for line_end in _line_ends(lines))
+
+
+def fits(lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
+    """Whether each line fits its budget, the opening line the first and every other line the second."""
+    first_budget, body_budget = budgets
+    return all(text_width(line) <= (first_budget if index == 0 else body_budget) for index, line in enumerate(lines))
 
 
 def strands_stub(lines: tuple[str, ...], stub_floor: int) -> bool:
@@ -329,11 +347,18 @@ def _breaks_at_a_colon(lines: tuple[str, ...]) -> bool:
     return any(line.endswith(':') for line in lines[:-1])
 
 
-def _fits(lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
-    first_budget, body_budget = budgets
-    return all(text_width(line) <= (first_budget if index == 0 else body_budget) for index, line in enumerate(lines))
-
-
 # Where each line but the last ends in the text join_lines makes of the lines.
 def _line_ends(lines: tuple[str, ...]) -> tuple[int, ...]:
     return tuple(start + len(line) for start, line in zip(line_starts(lines), lines[:-1], strict=False))
+
+
+# The author's lines that hold the sentences, when each line starts and ends with one of them.
+def _lines_holding_whole(lines: tuple[str, ...], sentences: tuple[Sentence, ...]) -> tuple[str, ...] | None:
+    text = join_lines(lines)
+    span = Sentence(text[sentences[0].offset : sentences[-1].end], sentences[0].offset)
+    covering = occupied_lines(lines, span)
+    if covering is None:
+        return None
+    sentence_ends = {sentence.end for sentence in sentences}
+    line_ends = (sentences[0].offset + end for end in _line_ends(covering))
+    return covering if all(end in sentence_ends for end in line_ends) else None

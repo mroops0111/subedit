@@ -5,15 +5,16 @@ import typing
 from .characters import join_lines, text_width
 from .line_layout import LineLayout, PrefixedLine
 from .position import SourceRange
-from .prose import LIST_MARKER, Prose, ProseMarkup
+from .prose import LIST_MARKER, Prose, ProseMarkup, Sentence
 from .prose_unit import ProseLine, ProseUnit
 from .reflow import (
     BreakPolicy,
     break_cost,
+    fits,
     is_legal,
     keeps_given,
-    line_shared_by,
     occupied_lines,
+    pack_sentences,
     reflow_sentence,
     strands_stub,
 )
@@ -154,10 +155,10 @@ class LaidOutProse(ProseUnit, abc.ABC):
         self._reflow_into_texts(width, policy, broken=broken)
         return tuple(broken)
 
-    # A sentence takes as few lines as fit, and the author's layout stays when it is legal.
-    # A sentence whose new layout would strand a stub or still overflow needs its author,
-    # so it keeps the layout they gave it rather than one its own check rejects.
-    # A summary never breaks where the text's style guide keeps it to one line.
+    # Text takes as few lines as fit, so sentences that each fit a line share lines, and a longer one breaks at commas.
+    # The author's layout stays when it is legal and takes no more lines.
+    # A sentence whose new layout would strand a stub or still overflow keeps the layout its author gave it.
+    # A summary never breaks or shares where the text's style guide keeps it to one line.
     def _reflow_into_texts(
         self,
         width: int,
@@ -167,6 +168,10 @@ class LaidOutProse(ProseUnit, abc.ABC):
     ) -> tuple[str, ...]:
         body_budget = self.text_budget(width, first_line=False)
         out: list[str] = []
+
+        def opening_budget() -> int:
+            return self.text_budget(width, first_line=not out) - (reserve if not out else 0)
+
         for paragraph_index, (paragraph, is_literal, follows_blank) in enumerate(self._split_into_paragraphs()):
             if out and (follows_blank or self.layout.parts_every_paragraph):
                 out.append('')
@@ -175,25 +180,28 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 continue
             lines = tuple(line.strip() for line in paragraph if line.strip())
             sentences = Prose(join_lines(lines)).sentences(policy.abbreviations)
-            shared_until = 0
+            sharing: list[Sentence] = []
             for sentence_index, sentence in enumerate(sentences):
-                if sentence.offset < shared_until:
-                    continue
+                # The summary shares no line, so nothing waits to be packed when the line after it is left blank.
                 if sentence_index == 1 and paragraph_index == 0 and self.has_summary_line:
                     out.append('')
-                first_budget = self.text_budget(width, first_line=not out) - (reserve if not out else 0)
                 is_summary = self.has_summary_line and paragraph_index == 0 and sentence_index == 0
-                shared_line = None if is_summary else line_shared_by(lines, sentences[sentence_index:])
-                if shared_line is not None and text_width(shared_line) <= first_budget:
-                    out.append(shared_line)
-                    shared_until = sentence.offset + len(shared_line)
-                    continue
+                first_budget = opening_budget() if not sharing else body_budget
                 if is_summary:
                     best_lines: tuple[str, ...] = (sentence.text,)
                 else:
                     best_lines = reflow_sentence(sentence.text, body_budget, policy, first_width=first_budget)
                 given_lines = occupied_lines(lines, sentence)
+                if not is_summary and len(best_lines) == 1 and (sentence.is_terminated or not given_lines):
+                    sharing.append(sentence)
+                    continue
+                out.extend(pack_sentences(lines, tuple(sharing), (opening_budget(), body_budget)))
+                sharing.clear()
+                first_budget = opening_budget()
                 budgets = (first_budget, body_budget)
+                if given_lines and _reads_as_notes(sentence, given_lines, budgets):
+                    out.extend(given_lines)
+                    continue
                 if given_lines and keeps_given(given_lines, best_lines, budgets, policy.stub_floor):
                     laid_out = given_lines
                 elif is_legal(best_lines, budgets, policy.stub_floor):
@@ -207,6 +215,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 if broken is not None and len(laid_out) > 1:
                     broken.append((sentence.text, laid_out))
                 out.extend(laid_out)
+            out.extend(pack_sentences(lines, tuple(sharing), (opening_budget(), body_budget)))
         return tuple(out)
 
     def _split_into_paragraphs(self) -> tuple[tuple[tuple[str, ...], bool, bool], ...]:
@@ -248,3 +257,8 @@ class LaidOutProse(ProseUnit, abc.ABC):
 def _text_range(line: PrefixedLine) -> SourceRange:
     start = line.range.start + len((line.indent + line.delimiter).encode('utf-8'))
     return SourceRange(start, start + len(line.text.encode('utf-8')))
+
+
+# Lines that never end a sentence read as terse notes, one a line, so they stay as written while they fit.
+def _reads_as_notes(sentence: Sentence, given_lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
+    return not sentence.is_terminated and len(given_lines) > 1 and fits(given_lines, budgets)

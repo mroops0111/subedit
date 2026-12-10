@@ -59,7 +59,7 @@ These rules autofix where text breaks across lines. A surface laid out against a
 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
-| `mid-clause-break` | A sentence broken where it need not be, or a wrapped sentence that would fit one line | `comments`, `commit-messages` | Reflow | `error` | None |
+| `mid-clause-break` | A sentence broken where it need not be, a wrapped sentence that would fit one line, or sentences on separate lines that would fit one together | `comments`, `commit-messages` | Reflow | `error` | None |
 | `line-too-long` | A line past the width, counting indent and comment delimiter | `comments`, `commit-messages` | Reflow, or Rewrite for a trailing comment | `error` | None |
 | `paragraph-line-break` | A paragraph or list item broken across source lines | `markdown` | Reflow | `error` | None |
 | `subject-runs-into-body` | A body that starts on the line under the subject | `commit-messages` | Targeted | `error` | None |
