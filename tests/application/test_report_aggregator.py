@@ -4,6 +4,7 @@ import importlib.util
 import pathlib
 import shutil
 
+import autocorrect_py
 import pytest
 from factories import FIXTURES, Project, document, found, lint, rule_set
 
@@ -15,6 +16,7 @@ from subedit.domain import (
     ExternalLinter,
     Fix,
     FixKind,
+    ProseMap,
     RuleSet,
     RuleSettings,
     Severity,
@@ -40,7 +42,7 @@ class StubLinter(ExternalLinter):
     def is_available(self) -> bool:
         return self._available
 
-    def run(self, document: Document) -> tuple[Diagnostic, ...]:
+    def run(self, document: Document, prose_map: ProseMap) -> tuple[Diagnostic, ...]:
         self.calls += 1
         return self._diagnostics
 
@@ -54,6 +56,12 @@ def finding(rule_id: str, start: int = MIS_WRAPPED.index('#'), source: str = 'st
         fix=Fix.rewrite(),
         source=source,
     )
+
+
+def autocorrect(subject: Document) -> tuple[Diagnostic, ...]:
+    """What AutoCorrect finds in the prose the parser maps out, as the aggregator hands it."""
+    inspection = Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
+    return AutoCorrectLinter().run(subject, inspection.prose_map)
 
 
 def aggregate(linters, text: str = MIS_WRAPPED, width: int = 60):
@@ -139,7 +147,8 @@ def test_the_vale_adapter_normalises_real_output(project: Project) -> None:
     target = project.write('probe.py', 'def f():\n    # a semicolon; which is forbidden here.\n    pass\n')
 
     found = ValeLinter().run(
-        Document(uri=target.resolve().as_uri(), text=target.read_text(encoding='utf-8'), language_id='python')
+        Document(uri=target.resolve().as_uri(), text=target.read_text(encoding='utf-8'), language_id='python'),
+        ProseMap(),
     )
     assert any('Semicolon' in item.rule_id for item in found)
     assert all(item.source == 'vale' for item in found)
@@ -149,7 +158,7 @@ def test_the_vale_adapter_normalises_real_output(project: Project) -> None:
 def test_adapters_report_absence_without_raising() -> None:
     assert ValeLinter(executable='definitely-not-installed').is_available() is False
     missing = Document(uri='file:///nowhere/gone.py', text='# note\n', language_id='python')
-    assert ValeLinter(executable='definitely-not-installed').run(missing) == ()
+    assert ValeLinter(executable='definitely-not-installed').run(missing, ProseMap()) == ()
 
 
 @pytest.mark.skipif(shutil.which('vale') is None, reason='vale is not installed')
@@ -162,7 +171,7 @@ def test_a_repo_without_a_vale_config_gets_the_bundled_one(
     linter = ValeLinter()
     text = 'def f():\n    # a semicolon; which is forbidden here.\n    pass\n'
     for name in ('first.py', 'second.py'):
-        found = linter.run(Document(uri=(tmp_path / name).as_uri(), text=text, language_id='python'))
+        found = linter.run(Document(uri=(tmp_path / name).as_uri(), text=text, language_id='python'), ProseMap())
         assert any('Semicolon' in item.rule_id for item in found)
 
 
@@ -183,7 +192,9 @@ def test_vale_counts_as_missing_until_the_extra_has_downloaded_it(
 @pytest.mark.skipif(shutil.which('vale') is None, reason='vale is not installed')
 def test_vale_findings_inside_a_code_span_are_dropped(tmp_path: pathlib.Path) -> None:
     text = 'def f():\n    """Parse it.\n\n    For example ``zh-TW,zh;q=0.9`` and `a;b` are headers; this is prose.\n    """\n'
-    found = ValeLinter().run(Document(uri=(tmp_path / 'probe.py').as_uri(), text=text, language_id='python'))
+    found = ValeLinter().run(
+        Document(uri=(tmp_path / 'probe.py').as_uri(), text=text, language_id='python'), ProseMap()
+    )
     semicolons = [item for item in found if 'Semicolon' in item.rule_id]
     assert [text[item.range.start] for item in semicolons] == [';'], 'code is not prose, so only the last one counts'
     assert text.index('headers;') + len('headers') == semicolons[0].range.start
@@ -205,7 +216,9 @@ def test_vale_findings_inside_an_example_block_are_dropped(tmp_path: pathlib.Pat
 def test_vale_reads_only_the_comments_of_a_typescript_module(tmp_path: pathlib.Path, suffix: str) -> None:
     text = 'const a = "x; y"; // a note; with a semicolon\n'
     linter = ValeLinter(aliases=PATH_ALIASES)
-    found = linter.run(Document(uri=(tmp_path / f'a{suffix}').as_uri(), text=text, language_id='typescript'))
+    found = linter.run(
+        Document(uri=(tmp_path / f'a{suffix}').as_uri(), text=text, language_id='typescript'), ProseMap()
+    )
     assert [text[item.range.start] for item in found if 'Semicolon' in item.rule_id] == [';']
 
 
@@ -217,15 +230,39 @@ def test_autocorrect_never_edits_a_string_in_code() -> None:
     )
     source = text.encode('utf-8')
     edited = [source[item.range.start : item.range.end].decode('utf-8') for item in report.diagnostics]
-    assert edited == ['    # 註解English文字'], 'a string is code, and changing it changes what the program does'
+    assert edited == ['註解English文字', '尾註English'], (
+        'a string is code, and changing it changes what the program does'
+    )
 
 
-def test_a_file_autocorrect_cannot_parse_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
-    def give_up(text: str, path: str) -> str:
-        raise ValueError('call limit reached')
+def test_autocorrect_corrects_a_trailing_comment_after_code_that_holds_cjk() -> None:
+    text = 'x = "中文"  # 尾註English\n'
+    found = autocorrect(Document(uri='file:///probe.py', text=text, language_id='python'))
+    assert [apply_edits(text, item.fix.edits) for item in found if item.fix] == ['x = "中文"  # 尾註 English\n']
 
-    monkeypatch.setattr('autocorrect_py.format_for', give_up)
-    assert AutoCorrectLinter().run(Document(uri='file:///big.ts', text='// 註解\n', language_id='typescript')) == ()
+
+def test_autocorrect_leaves_a_code_span_in_prose_alone() -> None:
+    text = '# 註解English `中文code`\n'
+    found = autocorrect(Document(uri='file:///probe.py', text=text, language_id='python'))
+    assert [apply_edits(text, item.fix.edits) for item in found if item.fix] == ['# 註解 English `中文code`\n']
+
+
+def test_a_stretch_autocorrect_cannot_parse_is_skipped_and_the_rest_still_corrected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    format_for = autocorrect_py.format_for
+
+    def give_up_on_one(text: str, path: str) -> str:
+        if 'skip' in text:
+            raise ValueError('call limit reached')
+        return format_for(text, path)
+
+    monkeypatch.setattr('autocorrect_py.format_for', give_up_on_one)
+    text = '// skip 註解English\nconst a = 1;\n// 註解English\n'
+    found = autocorrect(Document(uri='file:///big.ts', text=text, language_id='typescript'))
+    assert [apply_edits(text, item.fix.edits) for item in found if item.fix] == [
+        '// skip 註解English\nconst a = 1;\n// 註解 English\n'
+    ]
 
 
 def test_autocorrect_needs_no_install() -> None:
@@ -237,23 +274,23 @@ def test_the_vale_adapter_lints_the_text_it_is_given_rather_than_the_disk(projec
     target = project.write('probe.py', 'def f():\n    pass\n')
     unsaved = 'def f():\n    # a semicolon; which is forbidden here.\n    pass\n'
 
-    found = ValeLinter().run(Document(uri=target.resolve().as_uri(), text=unsaved, language_id='python'))
+    found = ValeLinter().run(Document(uri=target.resolve().as_uri(), text=unsaved, language_id='python'), ProseMap())
     assert any('Semicolon' in item.rule_id for item in found)
 
 
 def test_the_autocorrect_adapter_offers_an_edit_for_text_never_saved() -> None:
     # The unspaced sample lives in an excluded fixture, so checking this repository does not flag it.
     text = (FIXTURES / 'autocorrect' / 'unspaced.py').read_text(encoding='utf-8')
-    found = AutoCorrectLinter().run(Document(uri='file:///nowhere/probe.py', text=text, language_id='python'))
+    found = autocorrect(Document(uri='file:///nowhere/probe.py', text=text, language_id='python'))
 
     assert len(found) == 1
     assert found[0].fix is not None and found[0].fix.kind is FixKind.TARGETED
-    assert found[0].fix.edits[0].new_text == '# 今天下午 3 點開會'
+    assert found[0].fix.edits[0].new_text == '今天下午 3 點開會'
 
 
 def test_autocorrect_edits_the_line_it_corrected_past_a_record_separator() -> None:
     text = "const FORMAT = '%H\x1e%s'\n// 使用sse传输\n"
-    found = AutoCorrectLinter().run(Document(uri='file:///probe.ts', text=text, language_id='typescript'))
+    found = autocorrect(Document(uri='file:///probe.ts', text=text, language_id='typescript'))
     assert [apply_edits(text, item.fix.edits) for item in found if item.fix] == [
         "const FORMAT = '%H\x1e%s'\n// 使用 sse 传输\n"
     ]

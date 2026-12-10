@@ -103,10 +103,18 @@ class LaidOutProse(ProseUnit, abc.ABC):
         return tuple(prose_lines)
 
     def editable_ranges(self) -> tuple[SourceRange, ...]:
-        """Text on its own lines, the only text an outside checker may edit, since it must leave a shared line alone."""
-        if self.stays_on_its_line:
-            return ()
-        return tuple(line.range for line in self.lines)
+        """The text of each line that holds no code, without its indent, delimiter, or what closes it.
+
+        Text that shares its line with code, such as a trailing comment, is editable too, since its range ends at it.
+        """
+        code_indexes = self.prose().code_line_indexes()
+        ranges: list[SourceRange] = []
+        for index, line in enumerate(self.lines):
+            if index in code_indexes or not line.text.strip():
+                continue
+            start = line.range.start + len((line.indent + line.delimiter).encode('utf-8'))
+            ranges.append(SourceRange(start, start + len(line.text.encode('utf-8'))))
+        return tuple(ranges)
 
     def code_ranges(self) -> tuple[SourceRange, ...]:
         """Where the lines holding code sit, which a prose checker has no business reading."""

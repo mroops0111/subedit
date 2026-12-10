@@ -149,4 +149,6 @@ def test_one_inspection_parses_the_document_once() -> None:
     subject = document('x = 1  # a note\n# a line\ny = 2\n')
     inspection = Linter(parser, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
     assert parser.parse_count == 1
-    assert len(inspection.prose_map.editable) == 1, 'the trailing note shares its line with code'
+    source = subject.text.encode('utf-8')
+    editable = [source[region.start : region.end].decode('utf-8') for region in inspection.prose_map.editable]
+    assert editable == ['a note', 'a line'], 'a checker edits the trailing note but not the code beside it'
