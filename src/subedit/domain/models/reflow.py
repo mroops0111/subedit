@@ -106,6 +106,25 @@ def pack_sentences(
     return tuple(packed)
 
 
+def shares_a_line(
+    sentence: Sentence, best_lines: tuple[str, ...], given_lines: tuple[str, ...] | None, budgets: tuple[int, int]
+) -> bool:
+    """Whether a sentence may share a line with others, since it fits one and ends, or sits on a line it shares.
+
+    A sentence that needs its author keeps its own lines, such as one that overflows or breaks at a colon.
+    """
+    if len(best_lines) != 1 or not fits(best_lines, budgets):
+        return False
+    if given_lines is not None and _breaks_at_a_colon(given_lines):
+        return False
+    return sentence.is_terminated or given_lines is None
+
+
+def reads_as_notes(sentence: Sentence, given_lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
+    """Whether lines that never end a sentence read as terse notes, one a line, which stay as written while they fit."""
+    return not sentence.is_terminated and len(given_lines) > 1 and fits(given_lines, budgets)
+
+
 def occupied_lines(lines: tuple[str, ...], sentence: Sentence) -> tuple[str, ...] | None:
     """The lines a sentence already occupies, when it has them to itself."""
     covering: list[str] = []
@@ -355,7 +374,7 @@ def _line_ends(lines: tuple[str, ...]) -> tuple[int, ...]:
 # The author's lines that hold the sentences, when each line starts and ends with one of them.
 def _lines_holding_whole(lines: tuple[str, ...], sentences: tuple[Sentence, ...]) -> tuple[str, ...] | None:
     text = join_lines(lines)
-    span = Sentence(text[sentences[0].offset : sentences[-1].end], sentences[0].offset)
+    span = Sentence(text[sentences[0].offset : sentences[-1].end], sentences[0].offset, sentences[-1].is_terminated)
     covering = occupied_lines(lines, span)
     if covering is None:
         return None

@@ -58,7 +58,7 @@ class Sentence:
     text: str
     offset: int
     # Whether a terminal mark closes it, which text such as a terse note left at the end of its prose lacks.
-    is_terminated: bool = True
+    is_terminated: bool
 
     @property
     def end(self) -> int:
@@ -304,7 +304,7 @@ class Prose:
                 continue
             if not self._terminates_a_sentence(text, sentence_end.start(), abbreviations):
                 continue
-            found_sentences.append(Sentence(text[start:end].strip(), start))
+            found_sentences.append(Sentence(text[start:end].strip(), start, is_terminated=True))
             start = end
             while start < len(text) and text[start] == ' ':
                 start += 1

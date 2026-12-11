@@ -100,6 +100,33 @@ def test_terse_notes_too_wide_for_their_lines_are_still_reported() -> None:
     assert 'unbreakable-sentence' in [item.rule_id for item in report.diagnostics]
 
 
+def test_notes_too_wide_for_their_lines_break_at_a_clause_comma() -> None:
+    source = (
+        'def f():\n    # keep the old path for now, since the new one drops\n    # retries on a timeout\n    pass\n'
+    )
+    assert fixed(source, width=50) == (
+        'def f():\n    # keep the old path for now,\n    # since the new one drops retries on a timeout\n    pass\n'
+    )
+
+
+def test_a_sentence_too_wide_for_one_line_keeps_its_lines_beside_a_mid_clause_break() -> None:
+    source = (
+        'def f():\n'
+        '    # This sentence has no comma anywhere and it runs on well past\n'
+        '    # the width so it cannot break legally at all.\n'
+        '    #\n'
+        '    # Run the migration\n'
+        '    # first, then start it.\n'
+        '    pass\n'
+    )
+    assert fixed(source, width=70) == source.replace('migration\n    # first', 'migration first')
+
+
+def test_a_docstring_summary_with_no_period_still_takes_one_line() -> None:
+    source = 'def f():\n    """Return the value\n    from the cache\n    """\n'
+    assert fixed(source) == 'def f():\n    """Return the value from the cache"""\n'
+
+
 def test_a_docstring_summary_keeps_its_line_to_itself() -> None:
     source = 'def f():\n    """Do it. Then more.\n\n    Body.\n    """\n'
     assert '"""Do it.\n\n    Then more.' in fixed(source)
@@ -261,6 +288,11 @@ def test_a_line_ending_on_a_colon_keeps_its_layout_for_the_rewrite() -> None:
         '    pass\n'
     )
     assert lint(source, width=120).is_clean, 'the colon needs its author, and moving it mid line reads worse'
+
+
+def test_a_line_ending_on_a_colon_keeps_its_layout_though_the_sentence_fits_one_line() -> None:
+    source = 'def f():\n    # Both legs stay separate, as the spec requires:\n    # the caller token names this endpoint.\n    pass\n'
+    assert lint(source, width=100).is_clean, 'the colon needs its author, and moving it mid line reads worse'
 
 
 def test_a_docstring_summary_is_never_broken() -> None:

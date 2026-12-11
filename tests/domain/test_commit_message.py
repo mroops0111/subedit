@@ -34,6 +34,7 @@ def test_a_message_reads_as_its_subject_and_its_body() -> None:
     'text',
     [
         pytest.param('Fix it\n\nCo-authored-by: A Person <a@example.com>\nCloses #105\n', id='trailers'),
+        pytest.param('Fix it\n\nCloses #81.\nCloses #124.\n', id='issue keywords ending in a period'),
         pytest.param('Fix it\n\n# Please enter the commit message.\n# On branch master\n', id='comments'),
         pytest.param('Fix it\n# ------------------------ >8 ------------------------\ndiff --git a b\n', id='scissors'),
     ],

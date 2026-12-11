@@ -10,12 +10,13 @@ from .prose_unit import ProseLine, ProseUnit
 from .reflow import (
     BreakPolicy,
     break_cost,
-    fits,
     is_legal,
     keeps_given,
     occupied_lines,
     pack_sentences,
+    reads_as_notes,
     reflow_sentence,
+    shares_a_line,
     strands_stub,
 )
 from .text import TextEdit
@@ -172,6 +173,10 @@ class LaidOutProse(ProseUnit, abc.ABC):
         def opening_budget() -> int:
             return self.text_budget(width, first_line=not out) - (reserve if not out else 0)
 
+        def pack(lines: tuple[str, ...], waiting: list[Sentence]) -> None:
+            out.extend(pack_sentences(lines, tuple(waiting), (opening_budget(), body_budget)))
+            waiting.clear()
+
         for paragraph_index, (paragraph, is_literal, follows_blank) in enumerate(self._split_into_paragraphs()):
             if out and (follows_blank or self.layout.parts_every_paragraph):
                 out.append('')
@@ -180,26 +185,23 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 continue
             lines = tuple(line.strip() for line in paragraph if line.strip())
             sentences = Prose(join_lines(lines)).sentences(policy.abbreviations)
-            sharing: list[Sentence] = []
+            sentences_to_pack: list[Sentence] = []
             for sentence_index, sentence in enumerate(sentences):
                 # The summary shares no line, so nothing waits to be packed when the line after it is left blank.
                 if sentence_index == 1 and paragraph_index == 0 and self.has_summary_line:
                     out.append('')
                 is_summary = self.has_summary_line and paragraph_index == 0 and sentence_index == 0
-                first_budget = opening_budget() if not sharing else body_budget
+                budgets = (opening_budget() if not sentences_to_pack else body_budget, body_budget)
                 if is_summary:
                     best_lines: tuple[str, ...] = (sentence.text,)
                 else:
-                    best_lines = reflow_sentence(sentence.text, body_budget, policy, first_width=first_budget)
+                    best_lines = reflow_sentence(sentence.text, body_budget, policy, first_width=budgets[0])
                 given_lines = occupied_lines(lines, sentence)
-                if not is_summary and len(best_lines) == 1 and (sentence.is_terminated or not given_lines):
-                    sharing.append(sentence)
+                if not is_summary and shares_a_line(sentence, best_lines, given_lines, budgets):
+                    sentences_to_pack.append(sentence)
                     continue
-                out.extend(pack_sentences(lines, tuple(sharing), (opening_budget(), body_budget)))
-                sharing.clear()
-                first_budget = opening_budget()
-                budgets = (first_budget, body_budget)
-                if given_lines and _reads_as_notes(sentence, given_lines, budgets):
+                pack(lines, sentences_to_pack)
+                if given_lines and not is_summary and reads_as_notes(sentence, given_lines, budgets):
                     out.extend(given_lines)
                     continue
                 if given_lines and keeps_given(given_lines, best_lines, budgets, policy.stub_floor):
@@ -215,7 +217,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 if broken is not None and len(laid_out) > 1:
                     broken.append((sentence.text, laid_out))
                 out.extend(laid_out)
-            out.extend(pack_sentences(lines, tuple(sharing), (opening_budget(), body_budget)))
+            pack(lines, sentences_to_pack)
         return tuple(out)
 
     def _split_into_paragraphs(self) -> tuple[tuple[tuple[str, ...], bool, bool], ...]:
@@ -257,8 +259,3 @@ class LaidOutProse(ProseUnit, abc.ABC):
 def _text_range(line: PrefixedLine) -> SourceRange:
     start = line.range.start + len((line.indent + line.delimiter).encode('utf-8'))
     return SourceRange(start, start + len(line.text.encode('utf-8')))
-
-
-# Lines that never end a sentence read as terse notes, one a line, so they stay as written while they fit.
-def _reads_as_notes(sentence: Sentence, given_lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
-    return not sentence.is_terminated and len(given_lines) > 1 and fits(given_lines, budgets)
