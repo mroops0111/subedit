@@ -43,8 +43,7 @@ class AgentHarness(abc.ABC):
     def edited_files(self, payload: Payload) -> tuple[pathlib.Path, ...] | None:
         """Return the files this payload edited, or None when it came from another agent.
 
-        An empty tuple and None mean different things.
-        Empty says the payload was ours and touched nothing we check.
+        An empty tuple and None mean different things. Empty says the payload was ours and touched nothing we check.
         None says it was never ours to read.
         """
         ...

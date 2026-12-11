@@ -230,6 +230,8 @@ Judgment rules, such as a long block or a date in a comment, default to `warning
 Reflow works on sentences rather than lines, so the result reads the way the author would have broken it.
 
 - **One Line When It Fits**: a sentence that fits takes one line, and a wrapped one that would fit is joined.
+- **Fewest Lines**: sentences that fit together share a line, filled before the next begins, and the author's grouping stays when it takes no more lines.
+- **Terse Notes**: lines that never end a sentence, such as `# TODO` notes, read as one note a line and stay as written while they fit.
 - **Clause Commas Only**: a longer sentence breaks only at a comma that ends a clause, never inside brackets or a code span, and preferably not inside a list.
 - **No Short Lines**: no break leaves a line shorter than the `line-too-short` floor, 24 characters by default.
 - **Verbatim Blocks**: code examples, docstring sections, and JSDoc tags are left as written, though AutoCorrect still corrects the text of each section's entries.

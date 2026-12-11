@@ -3,7 +3,7 @@ from factories import document, first_fix_applied, rule_set
 from factories import lint as lint_document
 
 from subedit.domain import FixKind, Report
-from subedit.infrastructure import LAYOUT_RULES
+from subedit.infrastructure import ALL_RULES, LAYOUT_RULES
 
 
 ALL_LAYOUT = frozenset({'mid-clause-break', 'line-too-long'})
@@ -37,13 +37,67 @@ def test_sentences_sharing_a_line_that_overflows_take_one_line_each() -> None:
     assert fixed(source, width=40).count('    # ') == 3
 
 
-def test_sentences_on_lines_of_their_own_are_not_joined() -> None:
-    assert lint('def f():\n    # first one.\n    # second one.\n    pass\n').is_clean
+def test_sentences_on_lines_of_their_own_share_a_line_that_fits_them() -> None:
+    source = 'def f():\n    # Run the migration first.\n    # Then start the server.\n    pass\n'
+    assert 'mid-clause-break' in [item.rule_id for item in lint(source).diagnostics]
+    assert fixed(source) == 'def f():\n    # Run the migration first. Then start the server.\n    pass\n'
 
 
-def test_a_sentence_running_on_from_a_shared_line_takes_its_own_line() -> None:
+def test_sentences_fill_each_line_before_the_next() -> None:
+    source = 'def f():\n    # One here.\n    # Two here.\n    # Three here.\n    # Four here.\n    pass\n'
+    assert fixed(source, width=37) == 'def f():\n    # One here. Two here. Three here.\n    # Four here.\n    pass\n'
+
+
+def test_the_author_grouping_of_sentences_stays_on_as_few_lines() -> None:
+    assert lint('def f():\n    # One here.\n    # Two here. Three here.\n    pass\n', width=36).is_clean
+
+
+def test_a_sentence_broken_over_lines_takes_no_other_sentence_onto_them() -> None:
+    source = (
+        'def f():\n'
+        '    # the first sentence runs on long enough,\n'
+        '    # so it breaks at its comma.\n'
+        '    # Short.\n'
+        '    pass\n'
+    )
+    assert lint(source, width=50).is_clean
+
+
+def test_sentences_in_separate_paragraphs_stay_apart() -> None:
+    assert lint('def f():\n    # first one.\n    #\n    # second one.\n    pass\n').is_clean
+
+
+def test_the_sentence_after_a_docstring_summary_keeps_off_its_line() -> None:
+    source = 'def f():\n    """Do it.\n\n    Body one.\n    Body two.\n    """\n'
+    assert fixed(source) == 'def f():\n    """Do it.\n\n    Body one. Body two.\n    """\n'
+
+
+def test_a_sentence_running_on_from_a_shared_line_comes_back_onto_it() -> None:
     source = 'def f():\n    # first one. second one\n    # runs on.\n    pass\n'
-    assert fixed(source) == 'def f():\n    # first one.\n    # second one runs on.\n    pass\n'
+    assert fixed(source) == 'def f():\n    # first one. second one runs on.\n    pass\n'
+
+
+@pytest.mark.parametrize(
+    'notes',
+    [
+        '    # iso\n    # must be exported from top-level\n',
+        '    # TODO allow passing schema URI\n    # meta - optional true to compile meta-schema\n',
+    ],
+)
+def test_terse_notes_with_no_sentence_ending_keep_a_line_each(notes: str) -> None:
+    assert lint(f'def f():\n{notes}    pass\n').is_clean
+
+
+def test_terse_notes_after_a_sentence_keep_a_line_each() -> None:
+    assert lint('def f():\n    # Read the cache first.\n    # stale entries\n    # the rest\n    pass\n').is_clean
+
+
+def test_terse_notes_too_wide_for_their_lines_are_still_reported() -> None:
+    source = (
+        'def f():\n    # a note that runs on well past the width of this narrow comment\n    # and one more\n    pass\n'
+    )
+    report = lint_document(document(source), rule_set(width=50), ALL_RULES)
+    assert 'unbreakable-sentence' in [item.rule_id for item in report.diagnostics]
 
 
 def test_a_docstring_summary_keeps_its_line_to_itself() -> None:

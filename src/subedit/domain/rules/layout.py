@@ -9,7 +9,10 @@ from .sentence import break_policy
 class MidClauseBreakRule(Rule[LaidOutProse]):
     metadata = RuleMetadata(
         rule_id='mid-clause-break',
-        summary='A sentence sits on one line when it fits, and otherwise breaks at clause commas, on as few lines as it can.',
+        summary=(
+            'Text takes as few lines as fit, so a sentence that fits sits on one line, '
+            'sentences that fit together share one, and a longer sentence breaks at clause commas.'
+        ),
         fix_kind=FixKind.REFLOW,
     )
     surface = LaidOutProse
@@ -22,9 +25,9 @@ class MidClauseBreakRule(Rule[LaidOutProse]):
             rule_id=self.metadata.rule_id,
             range=unit.range,
             message=(
-                'This layout breaks a sentence where it need not. '
-                'A sentence that fits takes one line, and a longer one breaks only at a comma ending a clause. '
-                'Short sentences may share a line that fits.'
+                'This layout takes more lines than it needs, or breaks a sentence where it need not. '
+                'A sentence that fits takes one line, and sentences that fit together share one. '
+                'A longer sentence breaks only at a comma ending a clause.'
             ),
             fix=Fix.reflow(reflowed.as_edit()),
         )
