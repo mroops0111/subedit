@@ -197,20 +197,25 @@ class Prose:
         return tuple(segments)
 
     def code_line_indexes(self) -> frozenset[int]:
-        """The lines that hold code rather than prose, such as a fenced or indented block or an @example body."""
+        """The lines that hold code rather than prose, such as a fenced block with its fences or an @example body.
+
+        A line indented past the margin is code too, except in a tag section, where an entry sits under its tag.
+        """
         indexes: set[int] = set()
         inside_fence = False
+        inside_tags = False
         inside_example = False
         for index, line in enumerate(self.physical_lines):
             if self.markup.opens_tag_section(line):
+                inside_tags = True
                 inside_example = self.markup.opens_example(line)
                 continue
             if _FENCE.match(line):
                 inside_fence = not inside_fence
+                indexes.add(index)
                 continue
-            if line.strip() and (
-                inside_example or inside_fence or self._is_indented(line) or self.markup.is_code(line)
-            ):
+            laid_out_by_hand = self._is_indented(line) and not inside_tags
+            if line.strip() and (inside_example or inside_fence or laid_out_by_hand or self.markup.is_code(line)):
                 indexes.add(index)
         return frozenset(indexes)
 

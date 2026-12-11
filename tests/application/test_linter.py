@@ -152,3 +152,27 @@ def test_one_inspection_parses_the_document_once() -> None:
     source = subject.text.encode('utf-8')
     editable = [source[region.start : region.end].decode('utf-8') for region in inspection.prose_map.editable]
     assert editable == ['a note', 'a line'], 'a checker edits the trailing note but not the code beside it'
+
+
+def editable_text(source_text: str) -> list[str]:
+    subject = document(source_text)
+    inspection = Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
+    source = subject.text.encode('utf-8')
+    return [source[region.start : region.end].decode('utf-8') for region in inspection.prose_map.editable]
+
+
+def test_a_checker_edits_neither_a_code_block_nor_its_fences() -> None:
+    source = 'def f():\n    """Greet someone.\n\n    ```python\n    f()\n    ```\n    """\n'
+    assert editable_text(source) == ['Greet someone.']
+
+
+def test_a_checker_edits_the_entries_of_a_docstring_section() -> None:
+    source = 'def f(name):\n    """Greet someone.\n\n    Args:\n        name: the person to greet.\n    """\n'
+    assert editable_text(source) == ['Greet someone.', 'Args:', 'name: the person to greet.'], (
+        'an entry is indented under its section, which makes it no code block'
+    )
+
+
+def test_a_checker_edits_no_example_under_a_docstring_section() -> None:
+    source = 'def f():\n    """Greet someone.\n\n    Example:\n        f()\n    """\n'
+    assert editable_text(source) == ['Greet someone.', 'Example:']
