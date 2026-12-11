@@ -156,7 +156,7 @@ class LaidOutProse(ProseUnit, abc.ABC):
         self._reflow_into_texts(width, policy, broken=broken)
         return tuple(broken)
 
-    # Text takes as few lines as fit, so sentences that each fit a line share lines, and a longer one breaks at commas.
+    # Text takes as few lines as fit, so whole sentences that fit share lines, and a longer one breaks at commas.
     # The author's layout stays when it is legal and takes no more lines.
     # A sentence whose new layout would strand a stub or still overflow keeps the layout its author gave it.
     # A summary never breaks or shares where the text's style guide keeps it to one line.
@@ -173,9 +173,9 @@ class LaidOutProse(ProseUnit, abc.ABC):
         def opening_budget() -> int:
             return self.text_budget(width, first_line=not out) - (reserve if not out else 0)
 
-        def pack(lines: tuple[str, ...], waiting: list[Sentence]) -> None:
-            out.extend(pack_sentences(lines, tuple(waiting), (opening_budget(), body_budget)))
-            waiting.clear()
+        def pack(lines: tuple[str, ...], sentences_to_pack: list[Sentence]) -> None:
+            out.extend(pack_sentences(lines, tuple(sentences_to_pack), (opening_budget(), body_budget)))
+            sentences_to_pack.clear()
 
         for paragraph_index, (paragraph, is_literal, follows_blank) in enumerate(self._split_into_paragraphs()):
             if out and (follows_blank or self.layout.parts_every_paragraph):
@@ -191,13 +191,14 @@ class LaidOutProse(ProseUnit, abc.ABC):
                 if sentence_index == 1 and paragraph_index == 0 and self.has_summary_line:
                     out.append('')
                 is_summary = self.has_summary_line and paragraph_index == 0 and sentence_index == 0
+                # Packing what waits only ever opens the text, so these budgets hold after it too.
                 budgets = (opening_budget() if not sentences_to_pack else body_budget, body_budget)
                 if is_summary:
                     best_lines: tuple[str, ...] = (sentence.text,)
                 else:
                     best_lines = reflow_sentence(sentence.text, body_budget, policy, first_width=budgets[0])
                 given_lines = occupied_lines(lines, sentence)
-                if not is_summary and shares_a_line(sentence, best_lines, given_lines, budgets):
+                if not is_summary and shares_a_line(sentence, given_lines, best_lines, budgets):
                     sentences_to_pack.append(sentence)
                     continue
                 pack(lines, sentences_to_pack)
