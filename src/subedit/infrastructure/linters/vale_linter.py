@@ -11,6 +11,7 @@ from ...domain.models.diagnostic import SEVERITY_BY_NAME, Diagnostic, Fix, Sever
 from ...domain.models.document import Document
 from ...domain.models.position import Position, SourceRange
 from ...domain.models.prose import code_spans
+from ...domain.models.prose_map import ProseMap
 from ...domain.ports.external_linter import ExternalLinter
 from .source_path import as_known_path
 
@@ -82,7 +83,7 @@ class ValeLinter(ExternalLinter):
         except (OSError, subprocess.TimeoutExpired):
             return
 
-    def run(self, document: Document) -> tuple[Diagnostic, ...]:
+    def run(self, document: Document, prose_map: ProseMap) -> tuple[Diagnostic, ...]:
         if not self.is_available():
             return ()
         # The text goes in on stdin, because during a fix it is ahead of what the file on disk holds.

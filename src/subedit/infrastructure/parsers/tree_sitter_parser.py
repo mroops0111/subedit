@@ -58,7 +58,9 @@ class TreeSitterParser(SourceParser[CommentGroup]):
         )
         return ParsedDocument(
             units=tuple(sorted(comment_groups, key=lambda group: group.range.start)),
-            skipped=tuple(SourceRange(node.start_byte, node.end_byte) for node in grouped_captures[_DIRECTIVE_CAPTURE]),
+            directives=tuple(
+                SourceRange(node.start_byte, node.end_byte) for node in grouped_captures[_DIRECTIVE_CAPTURE]
+            ),
         )
 
     def _run_query(self, profile: LanguageProfile, root: Node) -> dict[str, list[Node]]:
@@ -97,8 +99,7 @@ class TreeSitterParser(SourceParser[CommentGroup]):
         return previous.start_point[1] == node.start_point[1]
 
     def _is_trailing_comment(self, document: Document, node: Node) -> bool:
-        line = document.positions.line_text(node.start_point[0])
-        return bool(line[: node.start_point[1]].strip())
+        return bool(_text_before(document, node).strip())
 
     def _build_line_group(
         self, profile: LanguageProfile, document: Document, nodes: list[Node], exported: frozenset[str]
@@ -149,12 +150,12 @@ class TreeSitterParser(SourceParser[CommentGroup]):
     def _build_comment_line(
         self, profile: LanguageProfile, document: Document, node: Node, form: CommentForm
     ) -> PrefixedLine:
-        line_number, column = node.start_point
-        line_text = document.positions.line_text(line_number)
-        marker_split = profile.split_delimiter(line_text[column:], form)
+        line_number = node.start_point[0]
+        before = _text_before(document, node)
+        marker_split = profile.split_delimiter(document.positions.line_text(line_number)[len(before) :], form)
         return PrefixedLine(
             range=document.positions.line_range(line_number),
-            indent=line_text[:column] + marker_split.indent,
+            indent=before + marker_split.indent,
             delimiter=marker_split.delimiter,
             text=marker_split.text,
             suffix=marker_split.suffix,
@@ -302,3 +303,9 @@ class TreeSitterParser(SourceParser[CommentGroup]):
                 if named_declaration is not None:
                     return named_declaration
         return None
+
+
+# Tree-sitter counts a column in bytes, so the text before a node is cut from the encoded line.
+def _text_before(document: Document, node: Node) -> str:
+    line_number, column = node.start_point
+    return document.positions.line_text(line_number).encode('utf-8')[:column].decode('utf-8')

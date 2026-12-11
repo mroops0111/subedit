@@ -44,7 +44,7 @@ class ProseUnit(abc.ABC):
 
     @abc.abstractmethod
     def editable_ranges(self) -> tuple[SourceRange, ...]:
-        """Where an outside checker may edit, which leaves out what shares a line with code or markup."""
+        """Where an outside checker may read and edit, each a stretch of text that holds no code or markup around it."""
 
     @abc.abstractmethod
     def code_ranges(self) -> tuple[SourceRange, ...]:

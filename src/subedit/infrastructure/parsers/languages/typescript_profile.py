@@ -9,7 +9,7 @@ from ....domain.models.prose import ProseMarkup
 from ....domain.ports.language_conventions import DelimiterSplit
 from ...config_sources.formatter_width import WidthSetting
 from .code_line import GrammarCodeLine
-from .language_profile import LanguageProfile, NodeRole
+from .language_profile import PROSE_TOOL_DIRECTIVE, LanguageProfile, NodeRole
 
 
 _LINE_DELIMITER = re.compile(r'^(//+\s?)')
@@ -21,8 +21,8 @@ _DOC_CLOSING = '*/'
 # A directive such as eslint-disable-next-line, or a triple-slash reference, is read by a tool rather than a person.
 # Three stars open a banner rather than a doc comment.
 _DIRECTIVE = (
-    '^(///|//[ \t]*(eslint|@ts-|prettier-ignore|biome-ignore|istanbul |c8 |#region|#endregion)'
-    '|/[*][ \t]*(eslint|prettier-ignore|biome-ignore|istanbul |c8 ))'
+    f'^(///|//[ \t]*(eslint|@ts-|prettier-ignore|biome-ignore|istanbul |c8 |#region|#endregion|{PROSE_TOOL_DIRECTIVE})'
+    f'|/[*][ \t]*(eslint|prettier-ignore|biome-ignore|istanbul |c8 |{PROSE_TOOL_DIRECTIVE}))'
 )
 
 QUERY = f"""
@@ -61,7 +61,7 @@ _STATEMENT_TYPES = frozenset(
 )
 
 # A block tag such as @example or @throws opens the tag section, which runs to the end and holds no prose to lay out.
-_BLOCK_TAG = re.compile(r'^\s*@[A-Za-z]')
+_BLOCK_TAG = re.compile(r'^\s*@[A-Za-z][\w-]*')
 
 
 class TypeScriptProfile(LanguageProfile):

@@ -7,6 +7,7 @@ from subedit.domain import (
     CommentGroup,
     Document,
     ExternalLinter,
+    ProseMap,
     Report,
     Rule,
     RuleSet,
@@ -55,6 +56,22 @@ def commit_message(text: str) -> Document:
 def committed_message(text: str) -> Document:
     """A message read back from git's history, after git's cleanup, named as subedit names one."""
     return Document(uri='file:///repository/.git/abc1234/COMMITTED_MSG', text=text, language_id='git-committed')
+
+
+def text_at(subject: Document, ranges: typing.Iterable[SourceRange]) -> list[str]:
+    """The text each range covers, which a range counts in bytes of the encoded document."""
+    source = subject.text.encode('utf-8')
+    return [source[region.start : region.end].decode('utf-8') for region in ranges]
+
+
+def prose_map(subject: Document) -> ProseMap:
+    """Where the parser finds prose in a document, as the aggregator hands it to an outside checker."""
+    return Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset())).prose_map
+
+
+def editable_text(subject: Document) -> list[str]:
+    """The text the prose map lets an outside checker read and edit, in order."""
+    return text_at(subject, prose_map(subject).editable)
 
 
 def rule_ids(rules: typing.Iterable[Rule[typing.Any]]) -> frozenset[str]:

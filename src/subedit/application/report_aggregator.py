@@ -64,7 +64,7 @@ class ReportAggregator:
             if not external_linter.is_available():
                 missing_sources.append(external_linter.name)
                 continue
-            found = tuple(item for item in external_linter.run(document) if prose_map.admits(item))
+            found = tuple(item for item in external_linter.run(document, prose_map) if prose_map.admits(item))
             report = report.merged_with(Report(self._configured(found, rule_set)))
         return report.merged_with(Report(unavailable_sources=tuple(missing_sources)))
 

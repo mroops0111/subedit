@@ -6,17 +6,21 @@ import tree_sitter_yaml
 from tree_sitter import Language
 
 from ....domain.models.prose import ProseMarkup
-from .language_profile import LanguageProfile, NodeRole
+from .language_profile import PROSE_TOOL_DIRECTIVE, LanguageProfile, NodeRole
 
 
 # A comment a tool reads, such as a schema pointer for the YAML language server or a yamllint switch.
-_YAML_DIRECTIVE = '^#[ \t]*(yaml-language-server:|yamllint |prettier-ignore|[$]schema)'
+_YAML_DIRECTIVE = f'^#[ \t]*(yaml-language-server:|yamllint |prettier-ignore|[$]schema|{PROSE_TOOL_DIRECTIVE})'
 _YAML_QUERY = f"""
 ((comment) @comment (#not-match? @comment "{_YAML_DIRECTIVE}"))
 ((comment) @directive (#match? @directive "{_YAML_DIRECTIVE}"))
 """
 # A plain /* */ block is usually a disabled stretch of settings, so only // is prose, as in TypeScript.
-_JSON_QUERY = '((comment) @comment (#match? @comment "^//"))'
+_JSON_DIRECTIVE = f'^//[ \t]*({PROSE_TOOL_DIRECTIVE})'
+_JSON_QUERY = f"""
+((comment) @comment (#match? @comment "^//") (#not-match? @comment "{_JSON_DIRECTIVE}"))
+((comment) @directive (#match? @directive "{_JSON_DIRECTIVE}"))
+"""
 
 # A key with no space in it, alone or opening a list item, as in "timeout: 30" or "- uses: actions/checkout".
 _YAML_PAIR = re.compile(r'^\s*(?:-\s+)?(?:[^\s:#"\']+|"[^"]*"|\'[^\']*\'):(?:\s+(?P<value>.*))?$')
@@ -97,5 +101,6 @@ JSON = CommentOnlyProfile(
     root_type='document',
     line_delimiter=re.compile(r'^(//+\s?)'),
     code_line=_is_json_code,
+    directive=re.compile(_JSON_DIRECTIVE),
     generated_names=frozenset({'package-lock.json', 'npm-shrinkwrap.json'}),
 )

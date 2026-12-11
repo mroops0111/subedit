@@ -120,7 +120,7 @@ def language_id_for(path: pathlib.Path) -> str | None:
     return None if file_type is None else file_type.language_id
 
 
-EXTERNAL_LINTERS = (ValeLinter(aliases=PATH_ALIASES), AutoCorrectLinter(aliases=PATH_ALIASES))
+EXTERNAL_LINTERS = (ValeLinter(aliases=PATH_ALIASES), AutoCorrectLinter())
 
 __all__ = [
     'ALL_RULES',

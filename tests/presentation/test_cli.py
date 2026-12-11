@@ -5,7 +5,7 @@ import pathlib
 import pytest
 from factories import Project
 
-from subedit.domain import Diagnostic, Document, ExternalLinter
+from subedit.domain import Diagnostic, Document, ExternalLinter, ProseMap
 from subedit.presentation import cli
 from subedit.presentation.cli import app
 
@@ -426,7 +426,7 @@ class _PreparedLinter(ExternalLinter):
     def is_available(self) -> bool:
         return self.prepared and self._ready_after_prepare
 
-    def run(self, document: Document) -> tuple[Diagnostic, ...]:
+    def run(self, document: Document, prose_map: ProseMap) -> tuple[Diagnostic, ...]:
         return ()
 
 

@@ -66,6 +66,13 @@ def test_a_trailing_comment_excludes_the_code_before_it() -> None:
     assert blocks[0].placement is CommentPlacement.TRAILING
 
 
+def test_a_trailing_comment_after_wide_characters_keeps_its_whole_text() -> None:
+    # The parser counts a column in bytes,
+    # so text before the comment that takes several bytes a character must not shift it.
+    blocks = comments('y = "中文"  # trailing note\n')
+    assert blocks[0].prose().flattened == 'trailing note'
+
+
 def test_a_trailing_comment_counts_the_code_in_its_physical_width() -> None:
     line = comments('y = x  # trailing note\n')[0].lines[0]
     assert line.indent == 'y = x  '

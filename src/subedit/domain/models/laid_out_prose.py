@@ -71,23 +71,16 @@ class LaidOutProse(ProseUnit, abc.ABC):
 
     def prose_lines(self) -> tuple[ProseLine, ...]:
         """The lines of prose, without code, a fence, or a tag section, each with its list marker set apart."""
-        shown_lines = self.prose().physical_lines
-        code_indexes = self.prose().code_line_indexes()
-        skipped: set[int] = set(code_indexes)
-        inside_tags = False
-        for index, shown in enumerate(shown_lines):
-            inside_tags = inside_tags or self.markup.opens_tag_section(shown)
-            if inside_tags or not shown.strip() or shown.lstrip().startswith(('```', '~~~')):
-                skipped.add(index)
+        # A tag section holds entries rather than prose to lay out, though an outside checker still reads them.
+        skipped = self._unread_line_indexes() | self.prose().tag_line_indexes()
         prose_lines: list[ProseLine] = []
         for index, line in enumerate(self.lines):
             if index in skipped:
                 continue
             marker = LIST_MARKER.match(line.text)
             marker_length = marker.end() if marker else 0
-            text_start = line.range.start + len((line.indent + line.delimiter).encode('utf-8'))
             text = line.text[marker_length:]
-            start = text_start + len(line.text[:marker_length].encode('utf-8'))
+            start = _text_range(line).start + len(line.text[:marker_length].encode('utf-8'))
             following = index + 1
             prose_lines.append(
                 ProseLine(
@@ -103,14 +96,21 @@ class LaidOutProse(ProseUnit, abc.ABC):
         return tuple(prose_lines)
 
     def editable_ranges(self) -> tuple[SourceRange, ...]:
-        """Text on its own lines, the only text an outside checker may edit, since it must leave a shared line alone."""
-        if self.stays_on_its_line:
-            return ()
-        return tuple(line.range for line in self.lines)
+        """The text of each line that holds no code, without its indent, delimiter, or what closes it.
+
+        Text that shares its line with code, such as a trailing comment, is editable too, since its range ends at it.
+        """
+        unread = self._unread_line_indexes()
+        return tuple(_text_range(line) for index, line in enumerate(self.lines) if index not in unread)
 
     def code_ranges(self) -> tuple[SourceRange, ...]:
         """Where the lines holding code sit, which a prose checker has no business reading."""
         return tuple(self.lines[index].range for index in sorted(self.prose().code_line_indexes()))
+
+    # The lines no checker reads as prose, code with its fences and blank lines, which the editable text leaves out too.
+    def _unread_line_indexes(self) -> frozenset[int]:
+        blank = frozenset(index for index, line in enumerate(self.lines) if not line.text.strip())
+        return self.prose().code_line_indexes() | blank
 
     def reflow(self, width: int, policy: BreakPolicy = BreakPolicy()) -> typing.Self:
         if self.keeps_its_layout(width):
@@ -242,3 +242,9 @@ class LaidOutProse(ProseUnit, abc.ABC):
 
     def as_edit(self) -> TextEdit:
         return TextEdit(self.range, self.render())
+
+
+# Where a line's text sits, past its indent and delimiter, up to what closes it.
+def _text_range(line: PrefixedLine) -> SourceRange:
+    start = line.range.start + len((line.indent + line.delimiter).encode('utf-8'))
+    return SourceRange(start, start + len(line.text.encode('utf-8')))

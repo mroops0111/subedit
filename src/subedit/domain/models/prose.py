@@ -111,9 +111,22 @@ class ProseMarkup:
     tag_section: re.Pattern[str] | None = None
     example_tag: str | None = None
     code_line: typing.Callable[[str], bool] | None = None
+    # What ends a line to say the block indented below it is code, such as reStructuredText's double colon.
+    literal_marker: str | None = None
 
     def opens_tag_section(self, line: str) -> bool:
         return self.tag_section is not None and bool(self.tag_section.match(line))
+
+    def tag_holds_text(self, line: str) -> bool:
+        """Whether a tag line holds an entry of its own, as @remarks or :param does, rather than heading those below.
+
+        A tag section's pattern matches a whole tag, so the entry is whatever follows the match.
+        """
+        match = self.tag_section.match(line) if self.tag_section is not None else None
+        return match is not None and bool(line[match.end() :].strip())
+
+    def ends_in_literal_marker(self, line: str) -> bool:
+        return self.literal_marker is not None and line.rstrip().endswith(self.literal_marker)
 
     def opens_example(self, line: str) -> bool:
         return self.example_tag is not None and line.strip().startswith(self.example_tag)
@@ -143,8 +156,8 @@ class Prose:
         inside_fence = False
         inside_literal_marker = False
         inside_list = False
-        inside_tags = False
         inside_code = False
+        tag_lines = self.tag_line_indexes()
 
         def flush(next_kind: SegmentKind) -> None:
             nonlocal current_lines, segment_kind
@@ -154,10 +167,9 @@ class Prose:
             segment_kind = next_kind
 
         lines = self.physical_lines
-        for previous_line, line in zip(('', *lines), lines, strict=False):
+        for index, (previous_line, line) in enumerate(zip(('', *lines), lines, strict=False)):
             stripped_line = line.strip()
-            inside_tags = inside_tags or self.markup.opens_tag_section(line)
-            if inside_tags:
+            if index in tag_lines:
                 flush(SegmentKind.LITERAL)
                 current_lines.append(line)
                 continue
@@ -196,21 +208,37 @@ class Prose:
             segments.append(Segment(tuple(current_lines), segment_kind))
         return tuple(segments)
 
+    def tag_line_indexes(self) -> frozenset[int]:
+        """The lines of the tag section, which runs from the first tag to the end of the text."""
+        lines = self.physical_lines
+        first = next((index for index, line in enumerate(lines) if self.markup.opens_tag_section(line)), len(lines))
+        return frozenset(range(first, len(lines)))
+
     def code_line_indexes(self) -> frozenset[int]:
-        """The lines that hold code rather than prose, such as a fenced or indented block or an @example body."""
+        """The lines that hold code rather than prose, such as a fenced block with its fences or an @example body.
+
+        A line indented past the margin is code too, except in a tag section, where an entry sits under its tag.
+        A block there is code only when set apart below the text above it.
+        """
         indexes: set[int] = set()
+        tag_lines = self.tag_line_indexes()
+        section = _TagSection(self.markup)
         inside_fence = False
         inside_example = False
         for index, line in enumerate(self.physical_lines):
             if self.markup.opens_tag_section(line):
                 inside_example = self.markup.opens_example(line)
+                section = _TagSection.under(self.markup, line)
                 continue
             if _FENCE.match(line):
                 inside_fence = not inside_fence
+                indexes.add(index)
                 continue
-            if line.strip() and (
-                inside_example or inside_fence or self._is_indented(line) or self.markup.is_code(line)
-            ):
+            if not line.strip():
+                section.read_blank()
+                continue
+            laid_out_by_hand = section.read_line(line) if index in tag_lines else self._is_indented(line)
+            if inside_example or inside_fence or laid_out_by_hand or self.markup.is_code(line):
                 indexes.add(index)
         return frozenset(indexes)
 
@@ -403,3 +431,53 @@ def _writes_an_apostrophe(text: str, offset: int) -> bool:
         and text[offset - 1].isalpha()
         and text[offset + 1].isalpha()
     )
+
+
+@dataclasses.dataclass(slots=True)
+class _TagSection:
+    """How the lines under a tag read, as entries with their wrapped text, or as a block set apart below that text.
+
+    A block is set apart when a blank line or a literal marker comes before it and it sits indented past the text.
+    A blank line before the first entry under a heading such as Args sets nothing apart.
+    """
+
+    markup: ProseMarkup
+    # Where the last line read as text sits, which a block indents past.
+    text_indent: int = 0
+    # Where the text sits above the block being read, or None outside one.
+    block_margin: int | None = None
+    # Whether a blank line or a literal marker comes just before the line.
+    after_break: bool = False
+    # Whether the first entry under a heading such as Args is still to come, which no blank line sets apart.
+    awaits_entry: bool = True
+
+    @classmethod
+    def under(cls, markup: ProseMarkup, tag_line: str) -> '_TagSection':
+        literal = markup.ends_in_literal_marker(tag_line)
+        return cls(
+            markup,
+            text_indent=_indent(tag_line),
+            after_break=literal,
+            awaits_entry=not (literal or markup.tag_holds_text(tag_line)),
+        )
+
+    def read_blank(self) -> None:
+        self.after_break = self.after_break or not self.awaits_entry
+
+    def read_line(self, line: str) -> bool:
+        """Read the next line that holds text, and say whether it belongs to a block set apart."""
+        indent = _indent(line)
+        continues_block = self.block_margin is not None and indent > self.block_margin
+        opens_block = self.after_break and indent > self.text_indent
+        self.after_break = self.markup.ends_in_literal_marker(line)
+        if continues_block or opens_block:
+            self.block_margin = self.block_margin if continues_block else self.text_indent
+            return True
+        self.block_margin = None
+        self.text_indent = indent
+        self.awaits_entry = False
+        return False
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(' \t'))

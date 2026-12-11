@@ -112,7 +112,7 @@ class Linter:
             for embedded in (parsed.embedded if rule_set.reads_embedded else ())
             if (embedding := self._embedding(document, embedded)) is not None
         )
-        prose_map = ProseMap.of_units(parsed.units, parsed.skipped)
+        prose_map = ProseMap.of_units(parsed.units, parsed.skipped, parsed.directives)
         return Inspection(Report(tuple(sorted_diagnostics)), prose_map, embeddings)
 
     # The embedded document is named with its language's extension beside the host,

@@ -9,18 +9,26 @@ from .prose_unit import ProseUnit
 class ProseMap:
     """Where a document holds prose an outside checker may read and edit, and where that prose holds code instead.
 
-    A prose checker such as Vale or AutoCorrect reads the whole file,
+    A prose checker such as Vale reads the whole file,
     so what it finds outside these regions concerns code nobody asked it about.
+    One such as AutoCorrect reads only the editable text, so it never sees the code.
     """
 
     editable: tuple[SourceRange, ...] = ()
     code: tuple[SourceRange, ...] = ()
     # Every unit whole, since a checker that reads a file type as plain text also reads its keys and values.
     prose: tuple[SourceRange, ...] = ()
+    # Comments a tool reads, which a checker obeys where it knows its own, such as AutoCorrect's autocorrect-disable.
+    directives: tuple[SourceRange, ...] = ()
 
     @classmethod
-    def of_units(cls, units: tuple[ProseUnit, ...], skipped: tuple[SourceRange, ...] = ()) -> 'ProseMap':
-        """What a document's units hold, with the stretches its parser skipped counted as code.
+    def of_units(
+        cls,
+        units: tuple[ProseUnit, ...],
+        skipped: tuple[SourceRange, ...] = (),
+        directives: tuple[SourceRange, ...] = (),
+    ) -> 'ProseMap':
+        """What a document's units hold, with the stretches its parser skipped and its directives counted as code.
 
         A quotation holds someone else's words, so a checker leaves it as written too.
         """
@@ -30,8 +38,10 @@ class ProseMap:
                 *(region for unit in units for region in unit.code_ranges()),
                 *(unit.range for unit in units if unit.is_quoted),
                 *skipped,
+                *directives,
             ),
             prose=tuple(unit.range for unit in units),
+            directives=directives,
         )
 
     def admits(self, diagnostic: Diagnostic) -> bool:

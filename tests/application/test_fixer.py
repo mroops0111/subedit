@@ -11,6 +11,7 @@ from subedit.domain import (
     Fix,
     FixKind,
     ParsedDocument,
+    ProseMap,
     Rule,
     RuleContext,
     RuleMetadata,
@@ -183,7 +184,7 @@ class ShoutingLinter(ExternalLinter):
     def is_available(self) -> bool:
         return True
 
-    def run(self, document: Document) -> tuple[Diagnostic, ...]:
+    def run(self, document: Document, prose_map: ProseMap) -> tuple[Diagnostic, ...]:
         self.seen.append(document.text)
         start = document.text.find('SHOUT')
         if start < 0:

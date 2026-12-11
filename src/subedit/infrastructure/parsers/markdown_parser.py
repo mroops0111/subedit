@@ -76,9 +76,17 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
         tree = Parser(_MARKDOWN_LANGUAGE).parse(source_bytes)
         found = _Found()
         self._collect(tree.root_node, source_bytes, _Context(), found)
-        return ParsedDocument(tuple(found.blocks), tuple(found.literals), tuple(found.embedded))
+        return ParsedDocument(
+            units=tuple(found.blocks),
+            skipped=tuple(found.literals),
+            embedded=tuple(found.embedded),
+            directives=tuple(found.directives),
+        )
 
     def _collect(self, node: Node, source_bytes: bytes, context: '_Context', found: '_Found') -> None:
+        if node.type == 'html_block' and source_bytes.startswith(b'<!--', node.start_byte):
+            found.directives.append(SourceRange(node.start_byte, node.end_byte))
+            return
         if node.type in _LITERAL_BLOCKS:
             found.literals.append(SourceRange(node.start_byte, node.end_byte))
             if node.type == 'pipe_table':
@@ -278,6 +286,8 @@ class _Found:
     blocks: list[MarkdownBlock] = dataclasses.field(default_factory=list)
     literals: list[SourceRange] = dataclasses.field(default_factory=list)
     embedded: list[EmbeddedDocument] = dataclasses.field(default_factory=list)
+    # An HTML comment is where a tool such as AutoCorrect or markdownlint takes its directives.
+    directives: list[SourceRange] = dataclasses.field(default_factory=list)
 
 
 # Rows and columns are counted from the bytes,

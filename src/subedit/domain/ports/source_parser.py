@@ -22,6 +22,9 @@ class ParsedDocument(typing.Generic[UnitT]):
     skipped: tuple[SourceRange, ...] = ()
     # Documents in another language embedded in this one, such as the code blocks of a Markdown file.
     embedded: tuple[EmbeddedDocument, ...] = ()
+    # Comments a tool may read, such as noqa or autocorrect-disable, kept apart from what is skipped.
+    # No checker reads them as prose, but a tool obeys its own.
+    directives: tuple[SourceRange, ...] = ()
 
 
 class SourceParser(abc.ABC, typing.Generic[UnitT]):

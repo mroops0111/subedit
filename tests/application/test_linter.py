@@ -1,5 +1,5 @@
 import pytest
-from factories import document, rule_set
+from factories import document, editable_text, rule_set, text_at
 
 from subedit.application import Linter, RuleEngine
 from subedit.domain import (
@@ -149,4 +149,72 @@ def test_one_inspection_parses_the_document_once() -> None:
     subject = document('x = 1  # a note\n# a line\ny = 2\n')
     inspection = Linter(parser, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
     assert parser.parse_count == 1
-    assert len(inspection.prose_map.editable) == 1, 'the trailing note shares its line with code'
+    editable = text_at(subject, inspection.prose_map.editable)
+    assert editable == ['a note', 'a line'], 'a checker edits the trailing note but not the code beside it'
+
+
+def test_a_checker_edits_neither_a_code_block_nor_its_fences() -> None:
+    source = 'def f():\n    """Greet someone.\n\n    ```python\n    f()\n    ```\n    """\n'
+    assert editable_text(document(source)) == ['Greet someone.']
+
+
+def test_a_checker_edits_the_entries_of_a_docstring_section() -> None:
+    source = (
+        'def f(name):\n    """Greet someone.\n\n    Args:\n'
+        '        name: the person to greet,\n            wrapped onto a second line.\n    """\n'
+    )
+    assert editable_text(document(source)) == [
+        'Greet someone.',
+        'Args:',
+        'name: the person to greet,',
+        'wrapped onto a second line.',
+    ], 'an entry and its wrapped lines sit indented under the section, which makes them no code block'
+
+
+def test_a_checker_edits_no_block_set_apart_under_a_docstring_entry() -> None:
+    source = (
+        'def f():\n    """Build it.\n\n    Notes:\n        Run this line:\n\n            make build\n\n'
+        '        Then this one::\n            make check\n\n        It finishes.\n    """\n'
+    )
+    assert editable_text(document(source)) == [
+        'Build it.',
+        'Notes:',
+        'Run this line:',
+        'Then this one::',
+        'It finishes.',
+    ], 'a block indented past its entry after a blank line or a double colon is laid out by hand'
+
+
+def test_a_checker_edits_no_block_set_apart_under_a_jsdoc_tag() -> None:
+    source = '/**\n * Build it.\n *\n * @remarks Run this line.\n *\n *     make build\n */\nexport function f() {}\n'
+    assert editable_text(document(source, 'typescript')) == ['Build it.', '@remarks Run this line.']
+
+
+def test_a_checker_edits_no_example_under_a_docstring_section() -> None:
+    source = 'def f():\n    """Greet someone.\n\n    Example:\n        f()\n    """\n'
+    assert editable_text(document(source)) == ['Greet someone.', 'Example:']
+
+
+@pytest.mark.parametrize(
+    ('section', 'editable'),
+    [
+        (
+            'Parameters\n    ----------\n    path : str\n        The file to read.\n\n        It must exist.',
+            ['Parameters', '----------', 'path : str', 'The file to read.', 'It must exist.'],
+        ),
+        (
+            'Args:\n        path: The file to read,\n            wrapped.\n\n            It must exist.',
+            ['Args:', 'path: The file to read,', 'wrapped.', 'It must exist.'],
+        ),
+        (
+            'Args:\n\n        path: The file to read.\n        count: How many.',
+            ['Args:', 'path: The file to read.', 'count: How many.'],
+        ),
+        (':returns:\n\n        The lines it read.', [':returns:', 'The lines it read.']),
+    ],
+)
+def test_a_checker_edits_every_paragraph_of_a_docstring_entry(section: str, editable: list[str]) -> None:
+    source = f'def f(path):\n    """Read it.\n\n    {section}\n    """\n'
+    assert editable_text(document(source)) == ['Read it.', *editable], (
+        'a paragraph level with the text above it, or an entry after a blank line, is no block set apart'
+    )
