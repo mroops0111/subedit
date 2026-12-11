@@ -45,8 +45,6 @@ _PROTECTED = re.compile(
 _PROTECTED_OR_QUOTATION_MARK = regex.compile(f'{_PROTECTED.pattern}|(?P<quotation_mark>{QUOTATION_MARK.pattern})')
 
 _FENCE = re.compile(r'^\s*(```|~~~)')
-# What is left of a tag's own word once its pattern matches the start of it, as in @r and then emarks.
-_TAG_WORD_REST = re.compile(r'^[\w-]*')
 _LITERAL_DELIMITER = '\\b'
 _CLOSING_MARKS = '"\')]}'
 _OPENING_MARKS = '"\'([{'
@@ -120,9 +118,12 @@ class ProseMarkup:
         return self.tag_section is not None and bool(self.tag_section.match(line))
 
     def tag_holds_text(self, line: str) -> bool:
-        """Whether a tag line holds an entry of its own, as @remarks or :param does, rather than heading those below."""
+        """Whether a tag line holds an entry of its own, as @remarks or :param does, rather than heading those below.
+
+        A tag section's pattern matches a whole tag, so the entry is whatever follows the match.
+        """
         match = self.tag_section.match(line) if self.tag_section is not None else None
-        return match is not None and bool(_TAG_WORD_REST.sub('', line[match.end() :]).strip())
+        return match is not None and bool(line[match.end() :].strip())
 
     def ends_in_literal_marker(self, line: str) -> bool:
         return self.literal_marker is not None and line.rstrip().endswith(self.literal_marker)
@@ -236,7 +237,7 @@ class Prose:
             if not line.strip():
                 section.read_blank()
                 continue
-            laid_out_by_hand = section.is_set_apart(line) if index in tag_lines else self._is_indented(line)
+            laid_out_by_hand = section.read_line(line) if index in tag_lines else self._is_indented(line)
             if inside_example or inside_fence or laid_out_by_hand or self.markup.is_code(line):
                 indexes.add(index)
         return frozenset(indexes)
@@ -447,6 +448,7 @@ class _TagSection:
     block_margin: int | None = None
     # Whether a blank line or a literal marker comes just before the line.
     after_break: bool = False
+    # Whether the first entry under a heading such as Args is still to come, which no blank line sets apart.
     awaits_entry: bool = True
 
     @classmethod
@@ -462,7 +464,8 @@ class _TagSection:
     def read_blank(self) -> None:
         self.after_break = self.after_break or not self.awaits_entry
 
-    def is_set_apart(self, line: str) -> bool:
+    def read_line(self, line: str) -> bool:
+        """Read the next line that holds text, and say whether it belongs to a block set apart."""
         indent = _indent(line)
         continues_block = self.block_margin is not None and indent > self.block_margin
         opens_block = self.after_break and indent > self.text_indent

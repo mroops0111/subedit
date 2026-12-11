@@ -84,10 +84,11 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
         )
 
     def _collect(self, node: Node, source_bytes: bytes, context: '_Context', found: '_Found') -> None:
+        if node.type == 'html_block' and source_bytes.startswith(b'<!--', node.start_byte):
+            found.directives.append(SourceRange(node.start_byte, node.end_byte))
+            return
         if node.type in _LITERAL_BLOCKS:
             found.literals.append(SourceRange(node.start_byte, node.end_byte))
-            if node.type == 'html_block' and source_bytes.startswith(b'<!--', node.start_byte):
-                found.directives.append(SourceRange(node.start_byte, node.end_byte))
             if node.type == 'pipe_table':
                 found.blocks.extend(self._header_cells(node, source_bytes, context))
             if node.type == 'fenced_code_block':

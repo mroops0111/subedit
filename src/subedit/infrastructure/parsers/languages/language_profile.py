@@ -18,7 +18,7 @@ from ...config_sources.formatter_width import WidthSetting
 COMMENTS = 'comments'
 
 # A comment a prose tool reads, such as autocorrect-disable, which every language sets apart with its own directives.
-PROSE_TOOL_DIRECTIVES = 'autocorrect'
+PROSE_TOOL_DIRECTIVE = 'autocorrect(-disable|-enable|:)'
 
 
 class NodeRole(enum.Enum):

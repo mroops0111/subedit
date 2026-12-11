@@ -289,9 +289,26 @@ def test_autocorrect_reads_no_directive_in_a_string() -> None:
     assert corrected_text(document(text)) == ['開啟English']
 
 
-def test_a_directive_comment_is_no_prose_to_check() -> None:
-    text = '# autocorrect-disable space-word\n# 關閉English\n'
-    assert editable_text(document(text)) == ['關閉English']
+@pytest.mark.parametrize(
+    ('text', 'language_id'),
+    [
+        ('# autocorrect-disable\n# 關閉English\nx = 1\n', 'python'),
+        ('// autocorrect-disable\n// 關閉English\nconst x = 1;\n', 'typescript'),
+        ('/* autocorrect-disable */\n// 關閉English\nconst x = 1;\n', 'typescript'),
+        ('# autocorrect-disable\n# 關閉English\nx: 1\n', 'yaml'),
+        ('// autocorrect-disable\n// 關閉English\n{}\n', 'json'),
+        ('<!-- autocorrect-disable -->\n\n關閉English\n', 'markdown'),
+    ],
+)
+def test_every_surface_hands_autocorrect_its_directive_and_no_prose_in_it(text: str, language_id: str) -> None:
+    subject = document(text, language_id)
+    assert editable_text(subject) == ['關閉English'], 'a directive is read by a tool, never checked as prose'
+    assert corrected_text(subject) == []
+
+
+def test_a_comment_that_names_autocorrect_is_prose() -> None:
+    subject = document('# autocorrect tidies 中文English spacing here.\nx = 1\n')
+    assert editable_text(subject) == ['autocorrect tidies 中文English spacing here.']
 
 
 def test_autocorrect_corrects_the_description_of_a_commit_message_alone() -> None:

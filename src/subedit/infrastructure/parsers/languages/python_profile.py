@@ -9,7 +9,7 @@ from ....domain.models.prose import ProseMarkup
 from ....domain.ports.language_conventions import DelimiterSplit
 from ...config_sources.formatter_width import WidthSetting
 from .code_line import GrammarCodeLine
-from .language_profile import PROSE_TOOL_DIRECTIVES, LanguageProfile, NodeRole
+from .language_profile import PROSE_TOOL_DIRECTIVE, LanguageProfile, NodeRole
 
 
 _DOC_DELIMITER = re.compile(r'^([rRbBuUfF]{0,2})("""|\'\'\')')
@@ -51,15 +51,16 @@ _CODE_LINE = GrammarCodeLine(
 # A Google section such as Args:, a NumPy one such as Parameters,
 # or a reStructuredText field such as :param opens the sections that close a docstring,
 # which hold entries rather than prose to lay out.
+# A field's match runs to the colon that closes its name.
 _SECTION = re.compile(
     r'^\s*(?:(?:Args|Arguments|Parameters|Params|Keyword Args|Keyword Arguments|Other Parameters|Returns?|Yields?'
     r'|Raises|Exceptions?|Attributes|Examples?|Notes?|Warnings?|Warns|Todo|See Also|References|Methods):?\s*$'
     r'|:(?:param|parameter|arg|argument|key|keyword|type|returns?|rtype|raises?|except|exception|var|ivar|cvar'
-    r'|vartype|yields?|ytype)\b|-{3,}\s*$)'
+    r'|vartype|yields?|ytype)\b[^:\n]*:?|-{3,}\s*$)'
 )
 
 # A pragma such as noqa is read by a tool, so the reason after it is no prose to lay out.
-_DIRECTIVE = f'^#[ \t]*(noqa|type:[ \t]*ignore|pragma|pylint:|fmt:|isort:|ruff:|mypy:|pyright:|{PROSE_TOOL_DIRECTIVES})'
+_DIRECTIVE = f'^#[ \t]*(noqa|type:[ \t]*ignore|pragma|pylint:|fmt:|isort:|ruff:|mypy:|pyright:|{PROSE_TOOL_DIRECTIVE})'
 QUERY = f"""
 ((comment) @comment (#not-match? @comment "{_DIRECTIVE}"))
 ((comment) @directive (#match? @directive "{_DIRECTIVE}"))
