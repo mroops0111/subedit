@@ -193,3 +193,29 @@ def test_a_checker_edits_no_block_set_apart_under_a_jsdoc_tag() -> None:
 def test_a_checker_edits_no_example_under_a_docstring_section() -> None:
     source = 'def f():\n    """Greet someone.\n\n    Example:\n        f()\n    """\n'
     assert editable_text(document(source)) == ['Greet someone.', 'Example:']
+
+
+@pytest.mark.parametrize(
+    ('section', 'entries'),
+    [
+        (
+            'Parameters\n    ----------\n    path : str\n        The file to read.\n\n        It must exist.',
+            ['path : str', 'The file to read.', 'It must exist.'],
+        ),
+        (
+            'Args:\n        path: The file to read,\n            wrapped.\n\n            It must exist.',
+            ['path: The file to read,', 'wrapped.', 'It must exist.'],
+        ),
+        (
+            'Args:\n\n        path: The file to read.\n        count: How many.',
+            ['path: The file to read.', 'count: How many.'],
+        ),
+    ],
+)
+def test_a_checker_edits_every_paragraph_of_a_docstring_entry(section: str, entries: list[str]) -> None:
+    source = f'def f(path):\n    """Read it.\n\n    {section}\n    """\n'
+    editable = editable_text(document(source))
+    assert editable[0] == 'Read it.'
+    assert [line for line in editable if line in entries] == entries, (
+        'a paragraph level with the text above it, or an entry after a blank line, is no block set apart'
+    )

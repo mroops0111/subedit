@@ -17,6 +17,9 @@ from ...config_sources.formatter_width import WidthSetting
 # Every language a profile reads holds its prose in comments, which a project's config names as one surface.
 COMMENTS = 'comments'
 
+# A comment a prose tool reads, such as autocorrect-disable, which every language sets apart with its own directives.
+PROSE_TOOL_DIRECTIVES = 'autocorrect'
+
 
 class NodeRole(enum.Enum):
     """What a grammar node is to the parser, which reads only definitions, imports, and comments by name."""

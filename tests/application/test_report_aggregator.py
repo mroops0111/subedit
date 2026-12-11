@@ -6,7 +6,19 @@ import shutil
 
 import autocorrect_py
 import pytest
-from factories import FIXTURES, Project, commit_message, document, found, lint, markdown, rule_set, text_at
+from factories import (
+    FIXTURES,
+    Project,
+    commit_message,
+    document,
+    editable_text,
+    found,
+    lint,
+    markdown,
+    prose_map,
+    rule_set,
+    text_at,
+)
 
 from subedit.application import Linter, ReportAggregator, RuleEngine
 from subedit.domain import (
@@ -60,8 +72,7 @@ def finding(rule_id: str, start: int = MIS_WRAPPED.index('#'), source: str = 'st
 
 def autocorrect(subject: Document) -> tuple[Diagnostic, ...]:
     """What AutoCorrect finds in the prose the parser maps out, as the aggregator hands it."""
-    inspection = Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
-    return AutoCorrectLinter().run(subject, inspection.prose_map)
+    return AutoCorrectLinter().run(subject, prose_map(subject))
 
 
 def aggregate(linters, text: str = MIS_WRAPPED, width: int = 60):
@@ -224,13 +235,10 @@ def test_vale_reads_only_the_comments_of_a_typescript_module(tmp_path: pathlib.P
 
 def test_autocorrect_never_edits_a_string_in_code() -> None:
     text = 'def f():\n    # 註解English文字\n    return "中文English"  # 尾註English\n'
+    subject = document(text)
     linter = ReportAggregator(Linter(DEFAULT_PARSER, RuleEngine(ALL_RULES)), (AutoCorrectLinter(),))
-    report = linter.run(
-        Document(uri='file:///probe.py', text=text, language_id='python'), RuleSet(enabled_rule_ids=frozenset())
-    )
-    edited = text_at(
-        Document(uri='file:///probe.py', text=text, language_id='python'), (item.range for item in report.diagnostics)
-    )
+    report = linter.run(subject, RuleSet(enabled_rule_ids=frozenset()))
+    edited = text_at(subject, (item.range for item in report.diagnostics))
     assert edited == ['註解English文字', '尾註English'], (
         'a string is code, and changing it changes what the program does'
     )
@@ -238,13 +246,13 @@ def test_autocorrect_never_edits_a_string_in_code() -> None:
 
 def test_autocorrect_corrects_a_trailing_comment_after_code_that_holds_cjk() -> None:
     text = 'x = "中文"  # 尾註English\n'
-    found = autocorrect(Document(uri='file:///probe.py', text=text, language_id='python'))
+    found = autocorrect(document(text))
     assert [apply_edits(text, item.fix.edits) for item in found if item.fix] == ['x = "中文"  # 尾註 English\n']
 
 
 def test_autocorrect_leaves_a_code_span_in_prose_alone() -> None:
     text = '# 註解English `中文code`\n'
-    found = autocorrect(Document(uri='file:///probe.py', text=text, language_id='python'))
+    found = autocorrect(document(text))
     assert [apply_edits(text, item.fix.edits) for item in found if item.fix] == ['# 註解 English `中文code`\n']
 
 
@@ -259,21 +267,31 @@ def test_autocorrect_leaves_what_its_own_directive_turns_off_alone() -> None:
 
 def test_autocorrect_turns_off_only_the_rules_its_directive_names() -> None:
     text = '# autocorrect-disable space-word\n# 關閉English,好的\n# autocorrect-enable\n# 開啟English\n'
-    found = autocorrect(Document(uri='file:///probe.py', text=text, language_id='python'))
+    found = autocorrect(document(text))
     assert [edit.new_text for item in found if item.fix for edit in item.fix.edits] == [
         '關閉English，好的',  # noqa: RUF001
         '開啟 English',
     ], 'the directive keeps the space out, while the full-width comma is still corrected'
 
 
-def test_autocorrect_follows_a_directive_after_the_text_of_a_comment() -> None:
-    text = 'x = 1  # 關閉English  autocorrect-disable\n# 關閉English\n'
-    assert corrected_text(Document(uri='file:///probe.py', text=text, language_id='python')) == []
+def test_autocorrect_follows_a_directive_in_a_comment_after_code() -> None:
+    text = 'x = 1  # autocorrect-disable\n# 關閉English\n'
+    assert corrected_text(document(text)) == []
 
 
 def test_autocorrect_reads_a_directive_only_where_a_comment_holds_it() -> None:
-    subject = markdown('Write `autocorrect-disable` to turn it off.\n\n開啟English\n')
-    assert corrected_text(subject) == ['開啟English'], 'a directive named in a code span turns nothing off'
+    subject = markdown('Write `autocorrect-disable` or **autocorrect: false** to turn it off.\n\n開啟English\n')
+    assert corrected_text(subject) == ['開啟English'], 'a directive named in prose turns nothing off'
+
+
+def test_autocorrect_reads_no_directive_in_a_string() -> None:
+    text = 'MARKER = "# autocorrect-disable"\n# 開啟English\n'
+    assert corrected_text(document(text)) == ['開啟English']
+
+
+def test_a_directive_comment_is_no_prose_to_check() -> None:
+    text = '# autocorrect-disable space-word\n# 關閉English\n'
+    assert editable_text(document(text)) == ['關閉English']
 
 
 def test_autocorrect_corrects_the_description_of_a_commit_message_alone() -> None:

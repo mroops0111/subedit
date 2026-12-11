@@ -17,12 +17,11 @@ _CONFIG_PATH = pathlib.Path('.autocorrectrc')
 # Each line of prose is read as Markdown, whose grammar leaves a code span or a link target inside it alone.
 _PROSE_PATH = 'prose.md'
 
-# AutoCorrect's own directive anywhere in a comment turns it off, for the rules it names or for all.
-# It holds until one turns it on, and since each line is read alone, the directive in force goes ahead of it.
+# AutoCorrect's own directive turns it off, for the rules it names or for all, until one turns it on.
+# Each line is read alone, so the directive in force goes ahead of it, and AutoCorrect applies it as it would.
 _DIRECTIVE = re.compile(
-    rb'(?:<!--|#|//|/\*|\*|--|;)[^\n]*?(?P<directive>'
     rb'autocorrect-(?:(?P<disable>disable)|enable)(?:[ \t]+[a-z][\w-]*(?:[ \t]*,[ \t]*[a-z][\w-]*)*)?'
-    rb'|autocorrect:[ \t]*(?:(?P<false>false)|true))'
+    rb'|autocorrect:[ \t]*(?:(?P<false>false)|true)'
 )
 
 
@@ -45,7 +44,12 @@ class AutoCorrectLinter(ExternalLinter):
     def run(self, document: Document, prose_map: ProseMap) -> tuple[Diagnostic, ...]:
         self._load_config()
         source = document.text.encode('utf-8')
-        directives = [(match.start(), _preamble(match)) for match in _DIRECTIVE.finditer(source)]
+        # A directive counts only in a comment the parser found one in, never in prose or a string that names it.
+        directives = [
+            (region.start, _as_markdown_comment(match))
+            for region in prose_map.directives
+            for match in _DIRECTIVE.finditer(source, region.start, region.end)
+        ]
         diagnostics: list[Diagnostic] = []
         for region in prose_map.editable:
             original = source[region.start : region.end].decode('utf-8')
@@ -84,13 +88,13 @@ class AutoCorrectLinter(ExternalLinter):
 
 
 # What goes ahead of a line under the directive, itself as a Markdown comment, or nothing for one that turns it on.
-def _preamble(directive: re.Match[bytes]) -> str:
+def _as_markdown_comment(directive: re.Match[bytes]) -> str:
     if directive['disable'] is None and directive['false'] is None:
         return ''
-    return f'<!-- {directive["directive"].decode("ascii")} -->\n'
+    return f'<!-- {directive[0].decode("ascii")} -->\n'
 
 
-# The preamble of the last directive before the end of the line, which is the one in force there.
+# What goes ahead of a line for the last directive before it, which is the one in force there.
 def _directive_in_force(directives: list[tuple[int, str]], region: SourceRange) -> str:
-    position = bisect.bisect_left(directives, region.end, key=lambda directive: directive[0])
+    position = bisect.bisect_left(directives, region.start, key=lambda directive: directive[0])
     return directives[position - 1][1] if position else ''

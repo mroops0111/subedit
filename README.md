@@ -525,7 +525,7 @@ Every language leaves alone what is not prose.
 - **Doc Sections**: a docstring's sections from `Args:`, `Parameters`, or `:param` onward, and a JSDoc block's tags from the first one such as `@throws` onward, are left as written. Vale still reports on the text of each entry, and AutoCorrect still corrects it, while a block set apart under an entry stays code. A JSDoc block keeps its frame when reflowed.
 - **Directives**: a directive such as `// eslint-disable-next-line`, `# type: ignore`, or `# yaml-language-server:` carries no prose, so nothing reads it.
 - **Plain Blocks**: a plain `/* */` block is usually a license header or code switched off, so nothing reads it.
-- **Code and Values**: a Vale finding is kept only inside comment prose, and AutoCorrect reads that prose alone, so a string in code or a value in YAML is never changed. AutoCorrect's own `autocorrect-disable` comment still turns it off.
+- **Code and Values**: a Vale finding is kept only inside comment prose, and AutoCorrect reads that prose alone, so a string in code or a value in YAML is never changed. A comment of its own that holds AutoCorrect's `autocorrect-disable` still turns it off, as an HTML comment does in Markdown.
 - **Group Headings**: a plain comment opening a paragraph over several declarations heads them as a group, so it documents none of them.
 
 </details>

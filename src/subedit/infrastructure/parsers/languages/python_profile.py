@@ -9,7 +9,7 @@ from ....domain.models.prose import ProseMarkup
 from ....domain.ports.language_conventions import DelimiterSplit
 from ...config_sources.formatter_width import WidthSetting
 from .code_line import GrammarCodeLine
-from .language_profile import LanguageProfile, NodeRole
+from .language_profile import PROSE_TOOL_DIRECTIVES, LanguageProfile, NodeRole
 
 
 _DOC_DELIMITER = re.compile(r'^([rRbBuUfF]{0,2})("""|\'\'\')')
@@ -59,7 +59,7 @@ _SECTION = re.compile(
 )
 
 # A pragma such as noqa is read by a tool, so the reason after it is no prose to lay out.
-_DIRECTIVE = '^#[ \t]*(noqa|type:[ \t]*ignore|pragma|pylint:|fmt:|isort:|ruff:|mypy:|pyright:)'
+_DIRECTIVE = f'^#[ \t]*(noqa|type:[ \t]*ignore|pragma|pylint:|fmt:|isort:|ruff:|mypy:|pyright:|{PROSE_TOOL_DIRECTIVES})'
 QUERY = f"""
 ((comment) @comment (#not-match? @comment "{_DIRECTIVE}"))
 ((comment) @directive (#match? @directive "{_DIRECTIVE}"))
@@ -79,7 +79,7 @@ class PythonProfile(LanguageProfile):
     doc_layout = QUOTED_DOC_LAYOUT
     declares_symbols = True
     directive = re.compile(_DIRECTIVE)
-    doc_markup = ProseMarkup(tag_section=_SECTION, example_tag='Example', code_line=_CODE_LINE)
+    doc_markup = ProseMarkup(tag_section=_SECTION, example_tag='Example', code_line=_CODE_LINE, literal_marker='::')
     line_markup = ProseMarkup(code_line=_CODE_LINE)
     vendor_directories = frozenset({'venv', 'site-packages', '__pypackages__'})
     width_settings = (

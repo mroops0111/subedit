@@ -7,6 +7,7 @@ from subedit.domain import (
     CommentGroup,
     Document,
     ExternalLinter,
+    ProseMap,
     Report,
     Rule,
     RuleSet,
@@ -63,10 +64,14 @@ def text_at(subject: Document, ranges: typing.Iterable[SourceRange]) -> list[str
     return [source[region.start : region.end].decode('utf-8') for region in ranges]
 
 
+def prose_map(subject: Document) -> ProseMap:
+    """Where the parser finds prose in a document, as the aggregator hands it to an outside checker."""
+    return Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset())).prose_map
+
+
 def editable_text(subject: Document) -> list[str]:
     """The text the prose map lets an outside checker read and edit, in order."""
-    inspection = Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
-    return text_at(subject, inspection.prose_map.editable)
+    return text_at(subject, prose_map(subject).editable)
 
 
 def rule_ids(rules: typing.Iterable[Rule[typing.Any]]) -> frozenset[str]:

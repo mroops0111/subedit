@@ -58,7 +58,9 @@ class TreeSitterParser(SourceParser[CommentGroup]):
         )
         return ParsedDocument(
             units=tuple(sorted(comment_groups, key=lambda group: group.range.start)),
-            skipped=tuple(SourceRange(node.start_byte, node.end_byte) for node in grouped_captures[_DIRECTIVE_CAPTURE]),
+            directives=tuple(
+                SourceRange(node.start_byte, node.end_byte) for node in grouped_captures[_DIRECTIVE_CAPTURE]
+            ),
         )
 
     def _run_query(self, profile: LanguageProfile, root: Node) -> dict[str, list[Node]]:
