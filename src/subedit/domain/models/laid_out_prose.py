@@ -71,12 +71,8 @@ class LaidOutProse(ProseUnit, abc.ABC):
 
     def prose_lines(self) -> tuple[ProseLine, ...]:
         """The lines of prose, without code, a fence, or a tag section, each with its list marker set apart."""
-        skipped = set(self._unread_line_indexes())
-        inside_tags = False
-        for index, shown in enumerate(self.prose().physical_lines):
-            inside_tags = inside_tags or self.markup.opens_tag_section(shown)
-            if inside_tags:
-                skipped.add(index)
+        # A tag section holds entries rather than prose to lay out, though an outside checker still reads them.
+        skipped = self._unread_line_indexes() | self.prose().tag_line_indexes()
         prose_lines: list[ProseLine] = []
         for index, line in enumerate(self.lines):
             if index in skipped:

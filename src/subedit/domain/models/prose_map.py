@@ -9,8 +9,9 @@ from .prose_unit import ProseUnit
 class ProseMap:
     """Where a document holds prose an outside checker may read and edit, and where that prose holds code instead.
 
-    A prose checker such as Vale or AutoCorrect reads the whole file,
+    A prose checker such as Vale reads the whole file,
     so what it finds outside these regions concerns code nobody asked it about.
+    One such as AutoCorrect reads only the editable text, so it never sees the code.
     """
 
     editable: tuple[SourceRange, ...] = ()

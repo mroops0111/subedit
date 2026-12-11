@@ -232,7 +232,7 @@ Reflow works on sentences rather than lines, so the result reads the way the aut
 - **One Line When It Fits**: a sentence that fits takes one line, and a wrapped one that would fit is joined.
 - **Clause Commas Only**: a longer sentence breaks only at a comma that ends a clause, never inside brackets or a code span, and preferably not inside a list.
 - **No Short Lines**: no break leaves a line shorter than the `line-too-short` floor, 24 characters by default.
-- **Verbatim Blocks**: code examples, docstring sections, and JSDoc tags are left as written.
+- **Verbatim Blocks**: code examples, docstring sections, and JSDoc tags are left as written, though AutoCorrect still corrects the text of each section's entries.
 - **Markdown Paragraphs**: Markdown has no column limit, so a paragraph takes one source line, and a hand-wrapped one is joined.
 
 ### Pipeline
@@ -522,10 +522,10 @@ Each language is a profile that knows its comment forms, its doc comment, and wh
 Every language leaves alone what is not prose.
 
 - **Commented-Out Code**: a comment line the language's own grammar reads as code, such as `// return result` or `# client.send(`, is left as written. In YAML and JSON, a setting commented out, such as `# timeout: 30` or `// "semi": false,`, is too.
-- **Doc Sections**: a docstring's sections from `Args:`, `Parameters`, or `:param` onward, and a JSDoc block's tags from the first one such as `@throws` onward, are left as written, though Vale and AutoCorrect still read the text of each entry. A JSDoc block keeps its frame when reflowed.
+- **Doc Sections**: a docstring's sections from `Args:`, `Parameters`, or `:param` onward, and a JSDoc block's tags from the first one such as `@throws` onward, are left as written. Vale still reports on the text of each entry, and AutoCorrect still corrects it, while a block set apart under an entry stays code. A JSDoc block keeps its frame when reflowed.
 - **Directives**: a directive such as `// eslint-disable-next-line`, `# type: ignore`, or `# yaml-language-server:` carries no prose, so nothing reads it.
 - **Plain Blocks**: a plain `/* */` block is usually a license header or code switched off, so nothing reads it.
-- **Code and Values**: a Vale finding is kept only inside comment prose, and AutoCorrect reads that prose alone, so a string in code or a value in YAML is never changed.
+- **Code and Values**: a Vale finding is kept only inside comment prose, and AutoCorrect reads that prose alone, so a string in code or a value in YAML is never changed. AutoCorrect's own `autocorrect-disable` comment still turns it off.
 - **Group Headings**: a plain comment opening a paragraph over several declarations heads them as a group, so it documents none of them.
 
 </details>

@@ -57,6 +57,18 @@ def committed_message(text: str) -> Document:
     return Document(uri='file:///repository/.git/abc1234/COMMITTED_MSG', text=text, language_id='git-committed')
 
 
+def text_at(subject: Document, ranges: typing.Iterable[SourceRange]) -> list[str]:
+    """The text each range covers, which a range counts in bytes of the encoded document."""
+    source = subject.text.encode('utf-8')
+    return [source[region.start : region.end].decode('utf-8') for region in ranges]
+
+
+def editable_text(subject: Document) -> list[str]:
+    """The text the prose map lets an outside checker read and edit, in order."""
+    inspection = Linter(DEFAULT_PARSER, RuleEngine(())).inspect(subject, RuleSet(enabled_rule_ids=frozenset()))
+    return text_at(subject, inspection.prose_map.editable)
+
+
 def rule_ids(rules: typing.Iterable[Rule[typing.Any]]) -> frozenset[str]:
     """The IDs of the rules given, to enable exactly those."""
     return frozenset(rule.metadata.rule_id for rule in rules)

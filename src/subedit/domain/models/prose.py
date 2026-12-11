@@ -143,8 +143,8 @@ class Prose:
         inside_fence = False
         inside_literal_marker = False
         inside_list = False
-        inside_tags = False
         inside_code = False
+        tag_lines = self.tag_line_indexes()
 
         def flush(next_kind: SegmentKind) -> None:
             nonlocal current_lines, segment_kind
@@ -154,10 +154,9 @@ class Prose:
             segment_kind = next_kind
 
         lines = self.physical_lines
-        for previous_line, line in zip(('', *lines), lines, strict=False):
+        for index, (previous_line, line) in enumerate(zip(('', *lines), lines, strict=False)):
             stripped_line = line.strip()
-            inside_tags = inside_tags or self.markup.opens_tag_section(line)
-            if inside_tags:
+            if index in tag_lines:
                 flush(SegmentKind.LITERAL)
                 current_lines.append(line)
                 continue
@@ -196,26 +195,50 @@ class Prose:
             segments.append(Segment(tuple(current_lines), segment_kind))
         return tuple(segments)
 
+    def tag_line_indexes(self) -> frozenset[int]:
+        """The lines of the tag section, which runs from the first tag to the end of the text."""
+        lines = self.physical_lines
+        first = next((index for index, line in enumerate(lines) if self.markup.opens_tag_section(line)), len(lines))
+        return frozenset(range(first, len(lines)))
+
     def code_line_indexes(self) -> frozenset[int]:
         """The lines that hold code rather than prose, such as a fenced block with its fences or an @example body.
 
-        A line indented past the margin is code too, except in a tag section, where an entry sits under its tag.
+        A line indented past the margin is code too.
+        In a tag section an entry sits indented under its tag, so there a block is code only when it is set apart,
+        indented past its entry after a blank line or a line ending in a double colon.
         """
         indexes: set[int] = set()
+        tag_lines = self.tag_line_indexes()
         inside_fence = False
-        inside_tags = False
         inside_example = False
+        inside_block = False
+        tag_indent = 0
+        entry_indent: int | None = None
+        sets_apart = False
         for index, line in enumerate(self.physical_lines):
             if self.markup.opens_tag_section(line):
-                inside_tags = True
                 inside_example = self.markup.opens_example(line)
+                tag_indent, entry_indent, inside_block, sets_apart = _indent(line), None, False, False
                 continue
             if _FENCE.match(line):
                 inside_fence = not inside_fence
                 indexes.add(index)
                 continue
-            laid_out_by_hand = self._is_indented(line) and not inside_tags
-            if line.strip() and (inside_example or inside_fence or laid_out_by_hand or self.markup.is_code(line)):
+            if not line.strip():
+                sets_apart = True
+                continue
+            if index in tag_lines:
+                # An entry's first line sets where its text sits, unless a blank line sets it apart from the tag.
+                if entry_indent is None and not sets_apart:
+                    entry_indent = _indent(line)
+                margin = tag_indent if entry_indent is None else entry_indent
+                inside_block = _indent(line) > margin and (inside_block or sets_apart)
+                laid_out_by_hand = inside_block
+            else:
+                laid_out_by_hand = self._is_indented(line)
+            sets_apart = line.rstrip().endswith('::')
+            if inside_example or inside_fence or laid_out_by_hand or self.markup.is_code(line):
                 indexes.add(index)
         return frozenset(indexes)
 
@@ -408,3 +431,7 @@ def _writes_an_apostrophe(text: str, offset: int) -> bool:
         and text[offset - 1].isalpha()
         and text[offset + 1].isalpha()
     )
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(' \t'))
