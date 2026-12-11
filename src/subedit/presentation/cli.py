@@ -89,6 +89,7 @@ def check(
         raise typer.Exit(2)
 
     aggregator = _build_report_aggregator(delegate)
+    aggregator.read_ahead(documents, _rules_for)
     has_errors = False
     for document in documents:
         report = aggregator.run(document, _rules_for(document))
@@ -117,6 +118,7 @@ def fix(
         _usage_error('--write has no file to write when the draft comes from stdin.')
 
     fixer = Fixer(_build_linter(), _external_linters(delegate))
+    fixer.read_ahead(documents, _rules_for)
     changed_file_count = 0
     unresolved_finding_count = 0
     for document in documents:
