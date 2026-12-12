@@ -7,18 +7,8 @@ from .line_layout import LineLayout, PrefixedLine
 from .position import SourceRange
 from .prose import LIST_MARKER, Prose, ProseMarkup, Sentence
 from .prose_unit import ProseLine, ProseUnit
-from .reflow import (
-    BreakPolicy,
-    break_cost,
-    is_legal,
-    keeps_given,
-    occupied_lines,
-    pack_sentences,
-    reads_as_notes,
-    reflow_sentence,
-    shares_a_line,
-    strands_stub,
-)
+from .reflow import BreakPolicy, break_cost, occupied_lines, pack_sentences, reflow_sentence
+from .sentence_placement import PLACEMENT_CHAIN, PlacementKind, SentenceCase
 from .text import TextEdit
 
 
@@ -117,11 +107,11 @@ class LaidOutProse(ProseUnit, abc.ABC):
     def reflow(self, width: int, policy: BreakPolicy = BreakPolicy()) -> typing.Self:
         if self.keeps_its_layout(width):
             return self
-        texts = self._reflow_into_texts(width, policy)
+        texts = self._lay_out(width, policy).texts
         # Text that ends up on one line closes there too, so the closing quotes need room beside it.
         closing_width = text_width(self.closing())
         if len(texts) == 1 and text_width(texts[0]) > self.text_budget(width, first_line=True) - closing_width:
-            texts = self._reflow_into_texts(width, policy, closing_width)
+            texts = self._lay_out(width, policy, closing_width).texts
         if not texts:
             return self
         # Every unit is a frozen dataclass, which the type checker cannot see through an abstract base.
@@ -151,24 +141,20 @@ class LaidOutProse(ProseUnit, abc.ABC):
         """The columns of text a line holds, which on the opening line also cede what opens the text."""
         return self.layout.text_budget(self.lines, width, first_line=first_line)
 
+    def note_runs(self, width: int, policy: BreakPolicy) -> tuple[tuple[str, ...], ...]:
+        """The runs of lines that never end a sentence, which reflow leaves as written, one note a line."""
+        return self._lay_out(width, policy).note_runs
+
     def _broken_layouts(self, width: int, policy: BreakPolicy) -> tuple[tuple[str, tuple[str, ...]], ...]:
-        broken: list[tuple[str, tuple[str, ...]]] = []
-        self._reflow_into_texts(width, policy, broken=broken)
-        return tuple(broken)
+        return self._lay_out(width, policy).broken_layouts
 
     # Text takes as few lines as fit, so whole sentences that fit share lines, and a longer one breaks at commas.
-    # The author's layout stays when it is legal and takes no more lines.
-    # A sentence whose new layout would strand a stub or still overflow keeps the layout its author gave it.
-    # A summary never breaks or shares where the text's style guide keeps it to one line.
-    def _reflow_into_texts(
-        self,
-        width: int,
-        policy: BreakPolicy,
-        reserve: int = 0,
-        broken: list[tuple[str, tuple[str, ...]]] | None = None,
-    ) -> tuple[str, ...]:
+    # Where each sentence goes is the placement chain's to decide, and this pass only sets the lines down.
+    def _lay_out(self, width: int, policy: BreakPolicy, reserve: int = 0) -> '_Layout':
         body_budget = self.text_budget(width, first_line=False)
         out: list[str] = []
+        broken: list[tuple[str, tuple[str, ...]]] = []
+        notes: list[tuple[str, ...]] = []
 
         def opening_budget() -> int:
             return self.text_budget(width, first_line=not out) - (reserve if not out else 0)
@@ -197,29 +183,25 @@ class LaidOutProse(ProseUnit, abc.ABC):
                     best_lines: tuple[str, ...] = (sentence.text,)
                 else:
                     best_lines = reflow_sentence(sentence.text, body_budget, policy, first_width=budgets[0])
-                given_lines = occupied_lines(lines, sentence)
-                if not is_summary and shares_a_line(sentence, given_lines, best_lines, budgets):
-                    sentences_to_pack.append(sentence)
-                    continue
+                case = SentenceCase(sentence, occupied_lines(lines, sentence), best_lines, budgets, policy, is_summary)
+                placement = PLACEMENT_CHAIN.handle(case)
+                match placement.kind:
+                    case PlacementKind.SHARED:
+                        sentences_to_pack.append(sentence)
+                        continue
+                    case PlacementKind.ABANDONED:
+                        return _Layout((), tuple(broken), tuple(notes))
+                    case PlacementKind.NOTES:
+                        notes.append(placement.lines)
+                    case PlacementKind.OWN_LINES:
+                        if len(placement.lines) > 1:
+                            broken.append((sentence.text, placement.lines))
+                    case _:
+                        typing.assert_never(placement.kind)
                 pack(lines, sentences_to_pack)
-                if given_lines and not is_summary and reads_as_notes(sentence, given_lines, budgets):
-                    out.extend(given_lines)
-                    continue
-                if given_lines and keeps_given(given_lines, best_lines, budgets, policy.stub_floor):
-                    laid_out = given_lines
-                elif is_legal(best_lines, budgets, policy.stub_floor):
-                    laid_out = best_lines
-                elif given_lines:
-                    laid_out = given_lines
-                elif strands_stub(best_lines, policy.stub_floor):
-                    return ()
-                else:
-                    laid_out = best_lines
-                if broken is not None and len(laid_out) > 1:
-                    broken.append((sentence.text, laid_out))
-                out.extend(laid_out)
+                out.extend(placement.lines)
             pack(lines, sentences_to_pack)
-        return tuple(out)
+        return _Layout(tuple(out), tuple(broken), tuple(notes))
 
     def _split_into_paragraphs(self) -> tuple[tuple[tuple[str, ...], bool, bool], ...]:
         """Each paragraph's lines, whether they are literal, and whether a blank line comes before them."""
@@ -260,3 +242,12 @@ class LaidOutProse(ProseUnit, abc.ABC):
 def _text_range(line: PrefixedLine) -> SourceRange:
     start = line.range.start + len((line.indent + line.delimiter).encode('utf-8'))
     return SourceRange(start, start + len(line.text.encode('utf-8')))
+
+
+# What one layout pass sets down, with the sentences it broke and the notes it left as written.
+# Its texts are empty when a sentence has no layout the checks accept, so the text keeps the one it has.
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Layout:
+    texts: tuple[str, ...]
+    broken_layouts: tuple[tuple[str, tuple[str, ...]], ...]
+    note_runs: tuple[tuple[str, ...], ...]

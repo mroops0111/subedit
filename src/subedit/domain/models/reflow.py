@@ -106,25 +106,6 @@ def pack_sentences(
     return tuple(packed)
 
 
-def shares_a_line(
-    sentence: Sentence, given_lines: tuple[str, ...] | None, best_lines: tuple[str, ...], budgets: tuple[int, int]
-) -> bool:
-    """Whether a sentence may share a line with others, since it fits one and ends, or its author set it beside one.
-
-    A sentence that needs its author keeps its own lines, such as one that overflows or breaks at a colon.
-    """
-    if len(best_lines) != 1 or not fits(best_lines, budgets):
-        return False
-    if given_lines is not None and _breaks_at_a_colon(given_lines):
-        return False
-    return sentence.is_terminated or given_lines is None
-
-
-def reads_as_notes(sentence: Sentence, given_lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
-    """Whether lines that never end a sentence read as terse notes, one a line, which stay as written while they fit."""
-    return not sentence.is_terminated and len(given_lines) > 1 and fits(given_lines, budgets)
-
-
 def occupied_lines(lines: tuple[str, ...], sentence: Sentence) -> tuple[str, ...] | None:
     """The lines a sentence already occupies, when it has them to itself."""
     covering: list[str] = []
@@ -149,7 +130,7 @@ def keeps_given(
     Whether a break splits a list is a guess, so it never overrules the author.
     """
     # A colon ending a line in mid sentence is a rewrite finding, so its layout waits for that rewrite.
-    if _breaks_at_a_colon(given_lines):
+    if breaks_at_a_colon(given_lines):
         return fits(given_lines, budgets)
     return len(given_lines) == len(best_lines) and is_legal(given_lines, budgets, stub_floor)
 
@@ -170,6 +151,11 @@ def fits(lines: tuple[str, ...], budgets: tuple[int, int]) -> bool:
     """Whether each line fits its budget, the opening line the first and every other line the second."""
     first_budget, body_budget = budgets
     return all(text_width(line) <= (first_budget if index == 0 else body_budget) for index, line in enumerate(lines))
+
+
+def breaks_at_a_colon(lines: tuple[str, ...]) -> bool:
+    """Whether a line of the layout ends in a colon in mid sentence, which is a rewrite finding."""
+    return any(line.endswith(':') for line in lines[:-1])
 
 
 def strands_stub(lines: tuple[str, ...], stub_floor: int) -> bool:
@@ -360,10 +346,6 @@ def _opens_a_list(piece: str) -> bool:
         lowered.startswith(opener) and lowered[len(opener) : len(opener) + 1] in _OPENER_ENDS.get(opener, (' ', ','))
         for opener in _LIST_OPENERS
     )
-
-
-def _breaks_at_a_colon(lines: tuple[str, ...]) -> bool:
-    return any(line.endswith(':') for line in lines[:-1])
 
 
 # Where each line but the last ends in the text join_lines makes of the lines.

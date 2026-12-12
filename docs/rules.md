@@ -59,12 +59,14 @@ These rules autofix where text breaks across lines. A surface laid out against a
 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
-| `mid-clause-break` | A sentence broken where it need not be, a wrapped sentence that ends in a period and would fit one line, or sentences on separate lines that would fit one together | `comments`, `commit-messages` | Reflow | `error` | None |
+| `mid-clause-break` | A sentence broken where it need not be, a wrapped sentence that ends in a period and would fit one line, or sentences on separate lines that would fit one together | `comments`, `commit-messages` | Reflow, or Rewrite for lines that end no sentence | `error` | None |
 | `line-too-long` | A line past the width, counting indent and comment delimiter | `comments`, `commit-messages` | Reflow, or Rewrite for a trailing comment | `error` | None |
 | `paragraph-line-break` | A paragraph or list item broken across source lines | `markdown` | Reflow | `error` | None |
 | `subject-runs-into-body` | A body that starts on the line under the subject | `commit-messages` | Targeted | `error` | None |
 
 A trailing comment cannot break without leaving its code behind, so `line-too-long` asks the author to shorten it or move it above the code.
+
+Lines that never end a sentence, such as a run of `TODO` notes, stay as written, one note a line. They may also be one sentence that lost its period, which only a reader can tell, so `mid-clause-break` asks the author as a warning, unless the project sets the rule's severity. A period at its end lets reflow lay the sentence out.
 
 GitHub issues, Notion, and Heptabase can show a source newline as a line break, so a hand-wrapped paragraph breaks once it is copied there. Joining puts no space between two CJK characters, and keeps a break the author marked with two trailing spaces or a backslash.
 
