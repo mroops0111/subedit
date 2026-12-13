@@ -1,5 +1,6 @@
 import collections
 import dataclasses
+import typing
 
 from ..domain.models.baseline import Baseline
 from ..domain.models.diagnostic import Diagnostic, Report
@@ -17,6 +18,14 @@ class ReportAggregator:
     def __init__(self, linter: Linter, external_linters: tuple[ExternalLinter, ...] = ()) -> None:
         self._linter = linter
         self._external_linters = external_linters
+
+    def read_ahead(self, documents: typing.Sequence[Document], rules_for: typing.Callable[[Document], RuleSet]) -> None:
+        """Let each checker read the documents a run will check all at once, for one that starts slowly."""
+        checked = [
+            document for document in documents if not rules_for(document).for_language(document.language_id).is_off
+        ]
+        for external_linter in self._external_linters:
+            external_linter.read_ahead(checked)
 
     def run(self, document: Document, rule_set: RuleSet) -> Report:
         """Check a document with every rule and checker, and each document embedded in it the same way, mapped back."""
