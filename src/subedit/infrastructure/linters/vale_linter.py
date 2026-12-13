@@ -1,3 +1,4 @@
+import dataclasses
 import importlib.util
 import pathlib
 import shutil
@@ -17,7 +18,7 @@ from .source_path import as_known_path
 
 
 _TIMEOUT_SECONDS = 30
-# A run over many files reads them in batches, each short enough for any command line and given time to match.
+# A run over many files reads them in batches short enough for any command line, each given more time.
 _BATCH_SIZE = 200
 _BATCH_TIMEOUT_SECONDS = 300
 # The first run of the vale extra downloads the binary, which a slow link can take minutes over.
@@ -50,7 +51,7 @@ class ValeReport(pydantic.RootModel[dict[str, list[ValeAlert]]]):
 
     @classmethod
     def by_path(cls, payload: str) -> dict[str, tuple[ValeAlert, ...]]:
-        """The alerts of each file Vale read, under the path it was given, with a file it found nothing in left out."""
+        """The alerts Vale found in each file, under the path it was given."""
         try:
             report = cls.model_validate_json(payload or '{}')
         except pydantic.ValidationError:
@@ -73,8 +74,8 @@ class ValeLinter(ExternalLinter):
         self._aliases = dict(aliases or {})
         self._fallback_config = fallback_config
         self._needs_fallback = False
-        # What a run over many files found in each, by its resolved path, with the text Vale read there.
-        self._read_ahead: dict[str, tuple[str, tuple[ValeAlert, ...]]] = {}
+        # What a batch found in each file, by its resolved path.
+        self._read_ahead: dict[str, _ReadAhead] = {}
 
     def is_available(self) -> bool:
         return shutil.which(self._executable) is not None and _launcher_is_ready()
@@ -94,9 +95,9 @@ class ValeLinter(ExternalLinter):
             return
 
     def read_ahead(self, documents: typing.Sequence[Document]) -> None:
-        """Lint in one Vale run per batch each document whose file holds its text, since a run per file costs a start.
+        """Lint every document whose file holds its text in one Vale run per batch, rather than one run per file.
 
-        A document whose text runs ahead of its file, such as one a fix has changed, is still linted alone.
+        A document whose text runs ahead of its file, such as one a fix changed, is still linted alone.
         """
         if not self.is_available():
             return
@@ -109,21 +110,21 @@ class ValeLinter(ExternalLinter):
                 continue
             found = ValeReport.by_path(payload)
             for path, document in zip(paths, batch, strict=True):
-                self._read_ahead[path] = (document.text, found.get(path, ()))
+                self._read_ahead[path] = _ReadAhead(document.text, found.get(path, ()))
 
     def run(self, document: Document, prose_map: ProseMap) -> tuple[Diagnostic, ...]:
         if not self.is_available():
             return ()
         read = self._read_ahead.pop(str(document.path.resolve()), None)
-        if read is not None and read[0] == document.text:
-            return self._decode(document, read[1])
+        if read is not None and read.text == document.text:
+            return self._decode(document, read.alerts)
         # The text goes in on stdin, because during a fix it is ahead of what the file on disk holds.
         # The path still selects the config sections, and Vale matches them exactly as for a file.
         source_path = as_known_path(document.path, self._aliases)
         payload = self._lint([f'--path={source_path}'], document.text, _TIMEOUT_SECONDS)
         return () if payload is None else self._decode(document, ValeReport.parse(payload))
 
-    # A repo with no config of its own gets the bundled one, and every later run skips the miss.
+    # A repository with no config of its own gets the bundled one, and every later run skips the miss.
     def _lint(self, arguments: list[str], text: str | None, timeout: int) -> str | None:
         if not self._needs_fallback:
             process = self._run_vale(arguments, text, timeout)
@@ -141,7 +142,7 @@ class ValeLinter(ExternalLinter):
         try:
             return subprocess.run(  # noqa: S603
                 [self._executable, '--no-exit', '--output=JSON', *arguments],
-                input=text if text is not None else '',
+                input=text or '',
                 capture_output=True,
                 text=True,
                 check=False,
@@ -210,3 +211,10 @@ def _launcher_is_ready() -> bool:
         return placeholder.stat().st_size >= _PLACEHOLDER_BYTES
     except OSError:
         return True
+
+
+# The text Vale read in a file and what it found there, which serve a run only while the text is unchanged.
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ReadAhead:
+    text: str
+    alerts: tuple[ValeAlert, ...]
