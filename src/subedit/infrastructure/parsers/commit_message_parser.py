@@ -36,8 +36,9 @@ _PREFIX = re.compile(r'^[\w./-]+(?:\([^)]*\))?!?: ')
 # git drops the lines its commentChar opens, which also opens the scissors line that commit -v adds,
 # and it writes them after the message, so the first one ends it.
 _COMMENT = '#'
-# A trailer is a token and a value, as git interpret-trailers reads it, or a keyword GitHub closes an issue with.
-_TRAILER = re.compile(r'^[A-Za-z0-9][\w-]*: \S|^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #\d+\s*$', re.IGNORECASE)
+# A trailer is a token and a value, as git interpret-trailers reads it,
+# or a keyword GitHub closes an issue with, which a period may end.
+_TRAILER = re.compile(r'^[A-Za-z0-9][\w-]*: \S|^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #\d+\.?\s*$', re.IGNORECASE)
 
 
 class CommitMessageParser(SourceParser[ProseUnit], abc.ABC):

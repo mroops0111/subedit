@@ -24,8 +24,7 @@ _CODEX = HarnessMetadata(
 )
 
 
-# Codex carries no path field.
-# The patch body names each file in its header, so the path is read back out of the diff.
+# Codex carries no path field. The patch body names each file in its header, so the path is read back out of the diff.
 _PATCH_HEADER = re.compile(r'^(?:\*\*\*\s+(?:Update|Add|Delete) File:|---|\+\+\+)\s+(.+?)\s*$', re.MULTILINE)
 _STRIP_PREFIX = re.compile(r'^[ab]/')
 

@@ -36,6 +36,7 @@ A warning passes when the text meets its criterion, and so does `heading-not-nou
 | `subject-not-imperative` | The flagged word is no verb, such as a name or a noun that opens the subject. | It reports the change, as in *Fixed* or *Adds*. Give it as an instruction, as in *Fix* or *Add*. |
 | `comment-too-long` | Every sentence states a constraint the code cannot show. | Some sentences narrate what the code does. Cut them, or move the explanation into a name. |
 | `file-header-comment` | It states a constraint about the whole module that no single declaration owns. | It is a banner or a summary of the file. Delete it, or move the constraint to the declaration it applies to. |
+| `mid-clause-break` (lines that end no sentence) | Each line is a note of its own, such as a `TODO` or a list of fields. | They are one sentence wrapped across lines. End it with its period. |
 | `line-too-short` | Never. A line that short reads as a broken clause. | Always. Rewrite the sentence to fit one line, or split it into two complete sentences. |
 | `mid-list-break` | The comma at the break parts an aside or a clause, as in "stays a reference, rewritten to X, and the component is expanded". | It parts the items of a list. Move the list to the end of the sentence, or split the sentence in two. |
 

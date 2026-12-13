@@ -154,9 +154,10 @@ class Report:
 def opening_words(text: str) -> str:
     """The first eight words of a text, as a finding quotes the sentence it names.
 
-    Text set without spaces between words is cut to forty-eight columns, about what eight words fill.
+    The excerpt is cut to forty-eight columns, about what eight words fill.
+    Words set apart by spaces are dropped whole, and text set without spaces is cut at a character.
     """
     excerpt = ' '.join(text.split()[:8])
     while text_width(excerpt) > 48:
-        excerpt = excerpt[:-1]
+        excerpt = excerpt.rsplit(' ', 1)[0] if ' ' in excerpt else excerpt[:-1]
     return excerpt

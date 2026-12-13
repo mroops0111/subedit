@@ -1,6 +1,6 @@
 import typing
 
-from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata
+from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, opening_words
 from ..models.laid_out_prose import LaidOutProse
 from ..ports.rule import Rule, RuleContext
 from .sentence import break_policy
@@ -9,25 +9,44 @@ from .sentence import break_policy
 class MidClauseBreakRule(Rule[LaidOutProse]):
     metadata = RuleMetadata(
         rule_id='mid-clause-break',
-        summary='A sentence sits on one line when it fits, and otherwise breaks at clause commas, on as few lines as it can.',
+        summary=(
+            'Text takes as few lines as fit, so a sentence that fits sits on one line, '
+            'sentences that fit together share one, and a longer sentence breaks at clause commas.'
+        ),
         fix_kind=FixKind.REFLOW,
     )
     surface = LaidOutProse
 
     def check(self, unit: LaidOutProse, context: RuleContext) -> typing.Iterable[Diagnostic]:
-        reflowed = unit.reflow(context.rule_set.line_width, break_policy(context))
-        if reflowed.render() == unit.render():
+        width, policy = context.rule_set.line_width, break_policy(context)
+        reflowed = unit.reflow(width, policy)
+        if reflowed.render() != unit.render():
+            yield Diagnostic(
+                rule_id=self.metadata.rule_id,
+                range=unit.range,
+                message=(
+                    'This layout takes more lines than it needs, or breaks a sentence where it need not. '
+                    'A sentence that fits takes one line, and sentences that fit together share one. '
+                    'A longer sentence breaks only at a comma ending a clause.'
+                ),
+                fix=Fix.reflow(reflowed.as_edit()),
+            )
+        if unit.keeps_its_layout(width):
             return
-        yield Diagnostic(
-            rule_id=self.metadata.rule_id,
-            range=unit.range,
-            message=(
-                'This layout breaks a sentence where it need not. '
-                'A sentence that fits takes one line, and a longer one breaks only at a comma ending a clause. '
-                'Short sentences may share a line that fits.'
-            ),
-            fix=Fix.reflow(reflowed.as_edit()),
-        )
+        # Lines with no closing period may be terse notes or one sentence missing its period, which only a reader knows.
+        for notes in unit.note_runs(width, policy):
+            yield Diagnostic(
+                rule_id=self.metadata.rule_id,
+                range=unit.range,
+                message=(
+                    'These lines end no sentence, so reflow leaves them as written, one note a line. '
+                    'If they are notes, leave them. '
+                    'If they are one sentence wrapped across lines, end it with its period, so it is laid out as one. '
+                    f'The first line opens with "{opening_words(notes[0])}".'
+                ),
+                fix=Fix.rewrite(),
+                tentative=True,
+            )
 
 
 class LineTooLongRule(Rule[LaidOutProse]):

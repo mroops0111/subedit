@@ -1,9 +1,9 @@
 import pytest
-from factories import document, first_fix_applied, rule_set
+from factories import commit_message, document, first_fix_applied, rule_set
 from factories import lint as lint_document
 
-from subedit.domain import FixKind, Report
-from subedit.infrastructure import LAYOUT_RULES
+from subedit.domain import FixKind, Report, Severity
+from subedit.infrastructure import ALL_RULES, LAYOUT_RULES
 
 
 ALL_LAYOUT = frozenset({'mid-clause-break', 'line-too-long'})
@@ -37,13 +37,140 @@ def test_sentences_sharing_a_line_that_overflows_take_one_line_each() -> None:
     assert fixed(source, width=40).count('    # ') == 3
 
 
-def test_sentences_on_lines_of_their_own_are_not_joined() -> None:
-    assert lint('def f():\n    # first one.\n    # second one.\n    pass\n').is_clean
+def test_sentences_on_lines_of_their_own_share_a_line_that_fits_them() -> None:
+    source = 'def f():\n    # Run the migration first.\n    # Then start the server.\n    pass\n'
+    assert 'mid-clause-break' in [item.rule_id for item in lint(source).diagnostics]
+    assert fixed(source) == 'def f():\n    # Run the migration first. Then start the server.\n    pass\n'
 
 
-def test_a_sentence_running_on_from_a_shared_line_takes_its_own_line() -> None:
+def test_sentences_fill_each_line_before_the_next() -> None:
+    source = 'def f():\n    # One here.\n    # Two here.\n    # Three here.\n    # Four here.\n    pass\n'
+    assert fixed(source, width=37) == 'def f():\n    # One here. Two here. Three here.\n    # Four here.\n    pass\n'
+
+
+def test_the_author_grouping_of_sentences_stays_on_as_few_lines() -> None:
+    assert lint('def f():\n    # One here.\n    # Two here. Three here.\n    pass\n', width=36).is_clean
+
+
+def test_a_sentence_broken_over_lines_takes_no_other_sentence_onto_them() -> None:
+    source = (
+        'def f():\n'
+        '    # the first sentence runs on long enough,\n'
+        '    # so it breaks at its comma.\n'
+        '    # Short.\n'
+        '    pass\n'
+    )
+    assert lint(source, width=50).is_clean
+
+
+def test_sentences_in_separate_paragraphs_stay_apart() -> None:
+    assert lint('def f():\n    # first one.\n    #\n    # second one.\n    pass\n').is_clean
+
+
+def test_the_sentence_after_a_docstring_summary_keeps_off_its_line() -> None:
+    source = 'def f():\n    """Do it.\n\n    Body one.\n    Body two.\n    """\n'
+    assert fixed(source) == 'def f():\n    """Do it.\n\n    Body one. Body two.\n    """\n'
+
+
+def test_a_sentence_running_on_from_a_shared_line_comes_back_onto_it() -> None:
     source = 'def f():\n    # first one. second one\n    # runs on.\n    pass\n'
-    assert fixed(source) == 'def f():\n    # first one.\n    # second one runs on.\n    pass\n'
+    assert fixed(source) == 'def f():\n    # first one. second one runs on.\n    pass\n'
+
+
+@pytest.mark.parametrize(
+    'notes',
+    [
+        '    # iso\n    # must be exported from top-level\n',
+        '    # TODO allow passing schema URI\n    # meta - optional true to compile meta-schema\n',
+    ],
+)
+def test_terse_notes_with_no_sentence_ending_keep_a_line_each(notes: str) -> None:
+    source = f'def f():\n{notes}    pass\n'
+    assert fixed(source) == source
+    assert _asks_whether_notes(lint(source))
+
+
+def test_terse_notes_after_a_sentence_keep_a_line_each() -> None:
+    source = 'def f():\n    # Read the cache first.\n    # stale entries\n    # the rest\n    pass\n'
+    assert fixed(source) == source
+    assert _asks_whether_notes(lint(source))
+
+
+def test_notes_are_asked_about_as_advice_the_author_settles() -> None:
+    source = 'def f():\n    # This reads the cache and\n    # returns the entry it found\n    pass\n'
+    report = lint_document(document(source), rule_set(width=60), ALL_RULES)
+    [finding] = [item for item in report.diagnostics if item.rule_id == 'mid-clause-break']
+    assert finding.severity is Severity.WARNING
+    assert finding.needs_author
+    assert '"This reads the cache and"' in finding.message
+
+
+def test_notes_too_wide_to_join_are_asked_about_and_never_called_unbreakable() -> None:
+    source = (
+        'def f():\n'
+        '    # this reads the cache and returns the entry it found while stale\n'
+        '    # values wait for a refresh so that callers never block on the disk\n'
+        '    pass\n'
+    )
+    report = lint_document(document(source), rule_set(width=80), ALL_RULES)
+    assert 'unbreakable-sentence' not in [item.rule_id for item in report.diagnostics]
+    assert _asks_whether_notes(report)
+
+
+def test_each_run_of_notes_is_asked_about_on_its_own() -> None:
+    source = 'def f():\n    # stale entries\n    # the rest\n    #\n    # iso\n    # must be exported\n    pass\n'
+    assert [item.tentative for item in lint(source).diagnostics] == [True, True]
+
+
+def test_notes_in_a_commit_message_body_are_asked_about_too() -> None:
+    message = 'Fix the cache\n\nstale entries\nthe rest of them\n'
+    report = lint_document(commit_message(message), rule_set(width=72), LAYOUT_RULES)
+    assert _asks_whether_notes(report)
+
+
+def test_a_docstring_summary_with_no_period_raises_no_question_of_notes() -> None:
+    assert not _asks_whether_notes(lint('def f():\n    """Return the value\n    from the cache\n    """\n'))
+
+
+def test_a_sentence_that_ends_raises_no_question_of_notes() -> None:
+    assert not _asks_whether_notes(
+        lint('def f():\n    # This reads the cache and\n    # returns the entry.\n    pass\n')
+    )
+
+
+def test_terse_notes_too_wide_for_their_lines_are_still_reported() -> None:
+    source = (
+        'def f():\n    # a note that runs on well past the width of this narrow comment\n    # and one more\n    pass\n'
+    )
+    report = lint_document(document(source), rule_set(width=50), ALL_RULES)
+    assert 'unbreakable-sentence' in [item.rule_id for item in report.diagnostics]
+
+
+def test_notes_too_wide_for_their_lines_break_at_a_clause_comma() -> None:
+    source = (
+        'def f():\n    # keep the old path for now, since the new one drops\n    # retries on a timeout\n    pass\n'
+    )
+    assert fixed(source, width=50) == (
+        'def f():\n    # keep the old path for now,\n    # since the new one drops retries on a timeout\n    pass\n'
+    )
+
+
+def test_a_sentence_too_wide_for_one_line_keeps_its_lines_beside_a_mid_clause_break() -> None:
+    source = (
+        'def f():\n'
+        '    # This sentence has no comma anywhere and it runs on well past\n'
+        '    # the width so it cannot break legally at all.\n'
+        '    #\n'
+        '    # Run the migration\n'
+        '    # first, then start it.\n'
+        '    pass\n'
+    )
+    assert fixed(source, width=70) == source.replace('migration\n    # first', 'migration first')
+
+
+def test_a_docstring_summary_with_no_period_still_takes_one_line() -> None:
+    source = 'def f():\n    """Return the value\n    from the cache\n    """\n'
+    assert fixed(source) == 'def f():\n    """Return the value from the cache"""\n'
 
 
 def test_a_docstring_summary_keeps_its_line_to_itself() -> None:
@@ -209,6 +336,11 @@ def test_a_line_ending_on_a_colon_keeps_its_layout_for_the_rewrite() -> None:
     assert lint(source, width=120).is_clean, 'the colon needs its author, and moving it mid line reads worse'
 
 
+def test_a_line_ending_on_a_colon_keeps_its_layout_though_the_sentence_fits_one_line() -> None:
+    source = 'def f():\n    # Both legs stay separate, as the spec requires:\n    # the caller token names this endpoint.\n    pass\n'
+    assert lint(source, width=100).is_clean, 'the colon needs its author, and moving it mid line reads worse'
+
+
 def test_a_docstring_summary_is_never_broken() -> None:
     source = 'def f():\n    """Return the code, state, and iss of the redirect once the user completes the flow."""\n'
     assert fixed(source, width=80) == source, 'PEP 257 keeps the summary to one line, so a long one waits for a rewrite'
@@ -272,4 +404,10 @@ def test_a_full_width_comma_ends_a_clause_and_its_lines_join_with_no_space() -> 
     )
     assert fixed(f'def f():\n    # {first}\n    # {second}\n    pass\n', width=120) == (
         f'def f():\n    # {first}{second}\n    pass\n'
+    )
+
+
+def _asks_whether_notes(report: Report) -> bool:
+    return any(
+        item.rule_id == 'mid-clause-break' and item.tentative and item.needs_author for item in report.diagnostics
     )

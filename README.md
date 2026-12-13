@@ -229,7 +229,9 @@ Judgment rules, such as a long block or a date in a comment, default to `warning
 
 Reflow works on sentences rather than lines, so the result reads the way the author would have broken it.
 
-- **One Line When It Fits**: a sentence that fits takes one line, and a wrapped one that would fit is joined.
+- **One Line When It Fits**: a sentence that fits takes one line, and a wrapped one that ends in a period and would fit is joined.
+- **Fewest Lines**: sentences that fit together share a line, filled before the next begins, and the author's grouping stays when it takes no more lines.
+- **Terse Notes**: lines that never end a sentence, such as `# TODO` notes written with no period, read as one note a line and stay as written while they fit, and the author is asked, as a warning, whether they are one sentence missing its period. Notes that end in a period share lines as sentences do.
 - **Clause Commas Only**: a longer sentence breaks only at a comma that ends a clause, never inside brackets or a code span, and preferably not inside a list.
 - **No Short Lines**: no break leaves a line shorter than the `line-too-short` floor, 24 characters by default.
 - **Verbatim Blocks**: code examples, docstring sections, and JSDoc tags are left as written, though AutoCorrect still corrects the text of each section's entries.
@@ -265,7 +267,7 @@ The package follows a layered design, so a new surface, language, rule, or deleg
 
 ![subedit layers. presentation holds the CLI, the agent hook, and the reports, and calls application, which holds the Linter, the Fixer, the report aggregator, and the corpus meter. application uses domain, which holds the models of each surface, the rules, and the ports. infrastructure holds a parser for each surface, the config source, the git adapter, and the Vale and AutoCorrect adapters. presentation wires infrastructure in, and infrastructure implements the domain ports.](docs/assets/layers.svg)
 
-Rules never see a syntax tree. A parser turns the file into prose units, such as a comment group with the symbol it documents, a Markdown paragraph, or a commit subject, and each rule reads the units of its own surface. A new surface is a `ProseUnit` with its `SourceParser`, and text an agent writes through the shell, as `git commit` does, reaches the hook through a `ShellCommandReader`. A new language is a `LanguageProfile`, a format whose only prose is its line comments is one more `CommentOnlyProfile`, and a new agent is an `AgentHarness`.
+Rules never see a syntax tree. A parser turns the file into prose units, such as a comment group with the symbol it documents, a Markdown paragraph, or a commit subject, and each rule reads the units of its own surface. A new surface is a `ProseUnit` with its `SourceParser`, and text an agent writes through the shell, as `git commit` does, reaches the hook through a `ShellCommandReader`. A new language is a `LanguageProfile`, a format whose only prose is its line comments is one more `CommentOnlyProfile`, and a new agent is an `AgentHarness`. Reflow hands each sentence down a chain of `PlacementHandler`s, so a new way to choose where a sentence goes is one more handler.
 
 </details>
 
