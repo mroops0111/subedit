@@ -348,7 +348,7 @@ Both run `subedit fix --write`, on the staged files with `--since HEAD` and on t
 ```yaml
 repos:
   - repo: https://github.com/mroops0111/subedit
-    rev: v0.6.0
+    rev: v0.6.1
     hooks:
       - id: subedit
       - id: subedit-commit-msg
