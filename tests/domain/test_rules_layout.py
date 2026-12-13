@@ -1,5 +1,5 @@
 import pytest
-from factories import document, first_fix_applied, rule_set
+from factories import commit_message, document, first_fix_applied, rule_set
 from factories import lint as lint_document
 
 from subedit.domain import FixKind, Report, Severity
@@ -103,6 +103,33 @@ def test_notes_are_asked_about_as_advice_the_author_settles() -> None:
     assert finding.severity is Severity.WARNING
     assert finding.needs_author
     assert '"This reads the cache and"' in finding.message
+
+
+def test_notes_too_wide_to_join_are_asked_about_and_never_called_unbreakable() -> None:
+    source = (
+        'def f():\n'
+        '    # this reads the cache and returns the entry it found while stale\n'
+        '    # values wait for a refresh so that callers never block on the disk\n'
+        '    pass\n'
+    )
+    report = lint_document(document(source), rule_set(width=80), ALL_RULES)
+    assert 'unbreakable-sentence' not in [item.rule_id for item in report.diagnostics]
+    assert _asks_whether_notes(report)
+
+
+def test_each_run_of_notes_is_asked_about_on_its_own() -> None:
+    source = 'def f():\n    # stale entries\n    # the rest\n    #\n    # iso\n    # must be exported\n    pass\n'
+    assert [item.tentative for item in lint(source).diagnostics] == [True, True]
+
+
+def test_notes_in_a_commit_message_body_are_asked_about_too() -> None:
+    message = 'Fix the cache\n\nstale entries\nthe rest of them\n'
+    report = lint_document(commit_message(message), rule_set(width=72), LAYOUT_RULES)
+    assert _asks_whether_notes(report)
+
+
+def test_a_docstring_summary_with_no_period_raises_no_question_of_notes() -> None:
+    assert not _asks_whether_notes(lint('def f():\n    """Return the value\n    from the cache\n    """\n'))
 
 
 def test_a_sentence_that_ends_raises_no_question_of_notes() -> None:

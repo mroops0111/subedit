@@ -112,3 +112,8 @@ def test_a_merge_keeps_each_finding_one_rule_makes_in_one_block() -> None:
 def test_an_opening_without_spaces_is_cut_to_the_width_of_eight_words() -> None:
     assert text_width(opening_words('\N{FULLWIDTH LATIN CAPITAL LETTER W}' * 70)) <= 48
     assert opening_words('one two three four five six seven eight nine') == 'one two three four five six seven eight'
+
+
+def test_an_opening_of_long_words_is_cut_between_words() -> None:
+    opening = opening_words('Signature is conditional on whether the operation declares a body')
+    assert opening == 'Signature is conditional on whether the'

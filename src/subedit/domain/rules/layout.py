@@ -41,7 +41,7 @@ class MidClauseBreakRule(Rule[LaidOutProse]):
                 message=(
                     'These lines end no sentence, so reflow leaves them as written, one note a line. '
                     'If they are notes, leave them. '
-                    'If they are one sentence wrapped across lines, end it with its period, and reflow lays it out. '
+                    'If they are one sentence wrapped across lines, end it with its period, so it is laid out as one. '
                     f'The first line opens with "{opening_words(notes[0])}".'
                 ),
                 fix=Fix.rewrite(),

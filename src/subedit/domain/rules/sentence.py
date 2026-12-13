@@ -1,6 +1,6 @@
 import typing
 
-from ..models.characters import text_width
+from ..models.characters import join_lines, text_width
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity, opening_words
 from ..models.laid_out_prose import LaidOutProse
 from ..models.measurement import Measurement
@@ -77,8 +77,13 @@ class UnbreakableSentenceRule(Rule[LaidOutProse]):
         # Text that stays on its line never breaks, so its width is line-too-long's to judge.
         if unit.stays_on_its_line:
             return
+        width = context.rule_set.line_width
+        # Notes stay one a line, and mid-clause-break asks whether they are one sentence, so they break nowhere.
+        notes = {join_lines(run) for run in unit.note_runs(width, break_policy(context))}
         sentences = _budgeted_sentences(unit, context)
         for index, (sentence, budget) in enumerate(sentences):
+            if sentence in notes:
+                continue
             if _is_summary(unit, index):
                 # A summary with nothing after it closes on its own line, so the quotes share its budget.
                 closing = text_width(unit.closing()) if len(sentences) == 1 else 0
