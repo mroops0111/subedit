@@ -23,3 +23,7 @@ class ExternalLinter(abc.ABC):
 
     def read_ahead(self, documents: typing.Sequence[Document]) -> None:  # noqa: B027, an optional hook
         """Read many documents at once, ahead of a run on each, for a tool that starts slowly. Most tools need not."""
+
+    def notices(self) -> tuple[str, ...]:
+        """What kept the tool from checking in full during the runs so far, such as a part it could not load."""
+        return ()

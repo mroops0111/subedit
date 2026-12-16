@@ -114,7 +114,7 @@ uv tool install 'subedit[vale]'   # recommended, fetches Vale for you
 uv tool install subedit           # without Vale, the native rules and AutoCorrect still run
 ```
 
-`pipx install subedit` and `pip install subedit` work as well. To try it without installing, prefix any command with `uvx`.
+`pipx install subedit` and `pip install subedit` work as well. To try it without installing, prefix any command with `uvx`. With Vale, the first `check` or `fix` also fetches the grammars Vale reads each language with.
 
 ### Quick Start
 

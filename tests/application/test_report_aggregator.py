@@ -202,6 +202,44 @@ def test_vale_counts_as_missing_until_the_extra_has_downloaded_it(
     assert linter.is_available() is True
 
 
+def test_vale_fetches_the_grammars_of_its_bundled_config_only_while_one_is_missing(project: Project) -> None:
+    config = project.write(
+        'bundled/vale.ini', 'StylesPath = styles\nGrammars = python, go\n\n[*.py]\nBasedOnStyles = x\n'
+    )
+    grammars = project.root / 'bundled' / 'styles' / 'config' / 'grammars'
+    calls = project.root / 'calls.log'
+    fake_vale = _fake_vale(project, f'echo "$@" >> {calls}\nmkdir -p {grammars}\ntouch {grammars}/python.wasm\n')
+    linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
+
+    linter.prepare()
+    assert calls.read_text(encoding='utf-8').splitlines() == [f'--config={config} sync']
+    (grammars / 'go.wasm').touch()
+    linter.prepare()
+    assert len(calls.read_text(encoding='utf-8').splitlines()) == 1, 'a sync downloads every grammar again'
+
+
+def test_vale_passes_on_its_advice_about_a_grammar_the_repository_config_lacks(project: Project) -> None:
+    advice = 'W101 grammar python is not installed, add it to .vale.ini and run vale sync'
+    fake_vale = _fake_vale(project, f'cat > /dev/null\necho "{advice}" >&2\necho "{{}}"\n')
+    linter = ValeLinter(executable=str(fake_vale))
+    for name in ('a.py', 'b.py'):
+        linter.run(Document(uri=(project.root / name).as_uri(), text='# a note\n', language_id='python'), ProseMap())
+
+    assert linter.notices() == (f'vale: {advice}',), 'the author fixes their own config, once'
+
+
+def test_vale_says_when_the_bundled_config_runs_without_its_grammars(project: Project) -> None:
+    config = project.write('bundled/vale.ini', 'StylesPath = styles\nGrammars = python\n')
+    fake_vale = _fake_vale(
+        project, 'cat > /dev/null\ncase "$*" in *--config=*) echo "{}" ;; *) echo E100 >&2 ;; esac\n'
+    )
+    linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
+    linter.run(Document(uri=(project.root / 'a.py').as_uri(), text='# a note\n', language_id='python'), ProseMap())
+
+    [notice] = linter.notices()
+    assert 'may have missed some' in notice, 'a check that read comments only in part must not read as clean'
+
+
 @pytest.mark.skipif(shutil.which('vale') is None, reason='vale is not installed')
 def test_vale_findings_inside_a_code_span_are_dropped(tmp_path: pathlib.Path) -> None:
     text = 'def f():\n    """Parse it.\n\n    For example ``zh-TW,zh;q=0.9`` and `a;b` are headers; this is prose.\n    """\n'
@@ -509,3 +547,9 @@ def test_vale_reads_many_files_in_one_run_and_lints_alone_a_text_ahead_of_its_fi
     assert read_ahead_calls <= 2, 'one run reads every file, and a second only when the bundled config stands in'
     assert len(calls) - read_ahead_calls <= 2, 'only the edited text, ahead of its file, runs alone'
     assert [sum('Semicolon' in item.rule_id for item in items) for items in found] == [2, 1, 1]
+
+
+def _fake_vale(project: Project, body: str) -> pathlib.Path:
+    executable = project.write('bin/vale', '#!/bin/sh\n' + body)
+    executable.chmod(0o755)
+    return executable

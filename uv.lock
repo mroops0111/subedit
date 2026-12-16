@@ -666,7 +666,7 @@ requires-dist = [
     { name = "tree-sitter-typescript", specifier = ">=0.23.2" },
     { name = "tree-sitter-yaml", specifier = ">=0.7.0" },
     { name = "typer", specifier = ">=0.27.2" },
-    { name = "vale", marker = "extra == 'vale'", specifier = ">=3.22.0.0" },
+    { name = "vale", marker = "extra == 'vale'", specifier = ">=3.27.0.0" },
 ]
 provides-extras = ["dev", "vale"]
 

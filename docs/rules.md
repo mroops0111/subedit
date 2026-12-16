@@ -21,7 +21,7 @@ A colon may stand in a heading, after a short label, or at the end of a line tha
 
 ## Wording
 
-These rules come from the bundled Vale style, and the author rewrites what they find. They run when Vale is installed, and only in a repository without its own `.vale.ini`. A repository with one runs its own styles instead, and their findings join the same report.
+These rules come from the bundled Vale style, and the author rewrites what they find. They run when Vale is installed, and only in a repository without its own `.vale.ini`. A repository with one runs its own styles instead, and their findings join the same report. Vale finds the comments of each language through a grammar. `check` and `fix` fetch the grammars of the bundled config on their first run, and a repository with its own `.vale.ini` names its grammars under `Grammars` and runs `vale sync`. Until it does, subedit passes on Vale's advice about the missing grammar.
 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
