@@ -25,7 +25,13 @@ from .style import (
     MidSentenceColonRule,
     ParenthesisStyleRule,
 )
-from .template import MissingSectionContentRule, MissingSectionRule, SectionOutOfOrderRule, UnexpectedSectionRule
+from .template import (
+    MissingSectionContentRule,
+    MissingSectionRule,
+    SectionLevelRule,
+    SectionOutOfOrderRule,
+    UnexpectedSectionRule,
+)
 
 
 __all__ = [
@@ -51,6 +57,7 @@ __all__ = [
     'ParagraphLineBreakRule',
     'ParenthesisStyleRule',
     'PlainCommentOnPublicRule',
+    'SectionLevelRule',
     'SectionOutOfOrderRule',
     'SignatureRestatingTagRule',
     'SubjectNotImperativeRule',

@@ -451,7 +451,7 @@ sections = [
 ]
 ```
 
-The first level 1 heading titles the document, so a template's sections are level 2 headings, and the sections nested under one sit a level below it. Each section takes the keys below.
+By default the first level 1 heading titles the document, so a template's sections are level 2 headings, and the sections nested under one sit a level below it. A template that sets `level = 1` holds its sections at level 1 instead, and a document bound to it needs no title. Each section takes the keys below.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |

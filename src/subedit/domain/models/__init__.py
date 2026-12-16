@@ -24,6 +24,7 @@ from .prose_map import ProseMap
 from .prose_unit import ProseLine, ProseUnit
 from .rule_option import (
     ChoiceOption,
+    ChoicesOption,
     CountOption,
     CountRole,
     HeadingLevelsOption,
@@ -42,6 +43,7 @@ __all__ = [
     'SEVERITY_BY_NAME',
     'Baseline',
     'ChoiceOption',
+    'ChoicesOption',
     'CommentForm',
     'CommentGroup',
     'CommentPlacement',

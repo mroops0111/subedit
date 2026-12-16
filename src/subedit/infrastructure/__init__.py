@@ -22,6 +22,7 @@ from ..domain.rules import (
     ParagraphLineBreakRule,
     ParenthesisStyleRule,
     PlainCommentOnPublicRule,
+    SectionLevelRule,
     SectionOutOfOrderRule,
     SignatureRestatingTagRule,
     SubjectNotImperativeRule,
@@ -90,7 +91,13 @@ MARKDOWN_RULES = (
     MissingLeadSentenceRule(),
     HeadingNotNounPhraseRule(),
 )
-TEMPLATE_RULES = (MissingSectionRule(), UnexpectedSectionRule(), SectionOutOfOrderRule(), MissingSectionContentRule())
+TEMPLATE_RULES = (
+    MissingSectionRule(),
+    UnexpectedSectionRule(),
+    SectionOutOfOrderRule(),
+    SectionLevelRule(),
+    MissingSectionContentRule(),
+)
 LANGUAGE_RULES = (ForeignLanguageSentenceRule(),)
 COMMIT_RULES = (SubjectTooLongRule(), SubjectStyleRule(), SubjectNotImperativeRule(), SubjectRunsIntoBodyRule())
 ALL_RULES = (

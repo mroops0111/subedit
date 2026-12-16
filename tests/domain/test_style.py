@@ -38,6 +38,7 @@ def severities(rule_id: str, subject: Document, rules: RuleSet | None = None) ->
 CHICAGO = rule_set(**{'heading-title-case': RuleSettings(options={'style': 'chicago'})})
 FULL_WIDTH = rule_set(**{'parenthesis-style': RuleSettings(options={'style': 'full-width'})})
 UTILIZE = rule_set(**{'discouraged-word': RuleSettings(options={'replacements': {'utilize': 'use'}})})
+INTRODUCED = rule_set(**{'missing-lead-sentence': RuleSettings(options={'introduced': ['list', 'table', 'image']})})
 
 
 @pytest.mark.parametrize(
@@ -329,6 +330,39 @@ def test_html_holding_words_frames_the_block_after_it() -> None:
 
 def test_a_heading_inside_a_list_item_needs_a_lead_sentence_too() -> None:
     assert 'missing-lead-sentence' in ids(markdown('* ## Transport\n\n  * stdio\n'))
+
+
+@pytest.mark.parametrize(
+    ('before', 'block'),
+    [
+        pytest.param('```sh\nmake\n```\n', '- one\n- two\n', id='a list after code'),
+        pytest.param('- one\n- two\n', '| a | b |\n| --- | --- |\n| 1 | 2 |\n', id='a table after a list'),
+        pytest.param('| a | b |\n| --- | --- |\n| 1 | 2 |\n', '![Diagram](d.png)\n', id='an image after a table'),
+        pytest.param('- one\n\n<!-- split -->\n', '- two\n', id='a list after a list split by a comment'),
+    ],
+)
+def test_a_listed_block_mid_section_needs_a_sentence_right_before_it(before: str, block: str) -> None:
+    text = f'## Setup\n\nRun these.\n\n{before}\n{block}'
+    [finding] = findings('missing-lead-sentence', markdown(text), INTRODUCED)
+    assert text[finding.range.start : finding.range.end] == block.rstrip()
+    assert not findings('missing-lead-sentence', markdown(text)), 'no block needs one unless the project names it'
+    introduced = f'## Setup\n\nRun these.\n\n{before}\nThen this.\n\n{block}'
+    assert not findings('missing-lead-sentence', markdown(introduced), INTRODUCED)
+
+
+def test_only_the_blocks_named_need_a_sentence_mid_section() -> None:
+    code_after_list = '## Setup\n\nRun these.\n\n- one\n\n```sh\nmake\n```\n'
+    assert not findings('missing-lead-sentence', markdown(code_after_list), INTRODUCED)
+
+
+def test_a_paragraph_of_words_around_an_image_introduces_the_block_after_it() -> None:
+    text = '## Setup\n\nRun these.\n\n- one\n\nThe flow, as ![drawn](d.png) here.\n\n- two\n'
+    assert not findings('missing-lead-sentence', markdown(text), INTRODUCED)
+
+
+def test_a_list_inside_a_list_item_belongs_to_the_item() -> None:
+    text = '## Setup\n\nRun these.\n\n- one\n\n  ```sh\n  make\n  ```\n\n  - nested\n'
+    assert not findings('missing-lead-sentence', markdown(text), INTRODUCED)
 
 
 def test_a_heading_straight_into_its_subsection_needs_no_lead_sentence() -> None:

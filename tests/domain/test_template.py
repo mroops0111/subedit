@@ -4,7 +4,7 @@ import pytest
 from factories import lint, markdown, rule_ids
 from factories import rule_set as enabling
 
-from subedit.domain import Diagnostic, RuleSet
+from subedit.domain import Diagnostic, RuleSet, RuleSettings
 from subedit.domain.models.markdown import MarkdownContent
 from subedit.domain.models.markdown_template import MarkdownTemplate, TemplateSection
 from subedit.infrastructure import MARKDOWN_RULES, TEMPLATE_RULES
@@ -146,8 +146,63 @@ def test_titles_match_whatever_their_case_and_markup(heading: str) -> None:
     assert findings(COMPLETE.replace('## Context', heading)) == []
 
 
-def test_an_empty_document_misses_every_section() -> None:
-    assert found_ids('') == ['missing-section'] * 3
+def test_an_empty_document_misses_every_section_and_its_title() -> None:
+    assert sorted(found_ids('')) == ['missing-section'] * 3 + ['section-level']
+
+
+def test_a_section_at_another_level_is_reported_with_the_level_it_takes() -> None:
+    nested = COMPLETE.replace('## Context', '### Context')
+    [finding] = findings(nested)
+    assert finding.rule_id == 'section-level'
+    assert 'at level 2' in finding.message
+    assert nested[finding.range.start : finding.range.end] == 'Context'
+
+
+def test_a_subsection_takes_the_level_below_its_section() -> None:
+    shallow = COMPLETE.replace('### Options Considered', '## Options Considered')
+    assert 'section-level' not in found_ids(shallow), 'a heading at level 2 opens a section of its own'
+    deep = COMPLETE.replace('### Options Considered', '#### Options Considered')
+    [finding] = findings(deep)
+    assert finding.rule_id == 'section-level'
+    assert 'at level 3' in finding.message
+
+
+def test_a_document_without_a_title_is_reported_once_on_its_first_heading() -> None:
+    untitled = COMPLETE.replace('# Use Postgres\n\nWe pick a database.\n\n', '')
+    [finding] = findings(untitled)
+    assert finding.rule_id == 'section-level'
+    assert untitled[finding.range.start : finding.range.end] == 'Context'
+
+
+def test_a_template_at_level_1_holds_its_sections_at_the_top_and_needs_no_title() -> None:
+    top = MarkdownTemplate('runbook', (TemplateSection('Steps'), TemplateSection('Rollback')), level=1)
+    assert findings('# Steps\n\nRun it.\n\n# Rollback\n\nUndo it.\n', templated(top)) == []
+    [finding] = findings('## Steps\n\nRun it.\n\n# Rollback\n\nUndo it.\n', templated(top))
+    assert finding.rule_id == 'section-level'
+
+
+def test_a_template_at_level_1_checks_the_lead_of_its_first_section() -> None:
+    top = MarkdownTemplate('runbook', (TemplateSection('Steps'),), level=1)
+    assert found_ids('# Steps\n\n- Run it.\n', templated(top)) == ['missing-lead-sentence'], (
+        'the first heading opens a section, not a title that may open into a logo'
+    )
+
+
+def test_a_section_that_may_open_into_a_block_still_introduces_the_blocks_after_it() -> None:
+    introduced = dataclasses.replace(
+        templated(),
+        settings={'missing-lead-sentence': RuleSettings(options={'introduced': ['list']})},
+    )
+    links = COMPLETE + '\n## Links\n\n- [RFC](rfc.md)\n'
+    assert findings(links, introduced) == [], 'lead = false lets the section open straight into its list'
+    [finding] = findings(links + '\n```sh\nmake\n```\n\n- [Runbook](runbook.md)\n', introduced)
+    assert finding.rule_id == 'missing-lead-sentence'
+
+
+@pytest.mark.parametrize('level', [0, 3])
+def test_a_template_sets_its_sections_at_level_1_or_2(level: int) -> None:
+    with pytest.raises(ValueError, match='level 1 or 2'):
+        MarkdownTemplate('adr', (), level=level)
 
 
 def test_a_section_lacking_the_content_it_asks_for_is_reported() -> None:
