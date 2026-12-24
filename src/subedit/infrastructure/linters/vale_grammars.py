@@ -41,12 +41,13 @@ class ValeGrammars:
         try:
             if self._failed_lately():
                 return
-            with tempfile.TemporaryDirectory(dir=self._config.parent, prefix=_STAGING_PREFIX) as staging:
+            # Vale may still be writing for a moment after a fetch times out, which must not hide that it failed.
+            with tempfile.TemporaryDirectory(
+                dir=self._config.parent, prefix=_STAGING_PREFIX, ignore_cleanup_errors=True
+            ) as staging:
                 self._fetch_through(pathlib.Path(staging) / self._config.name, executable)
             if self.are_missing():
                 self._failed_marker.touch()
-            else:
-                self._failed_marker.unlink(missing_ok=True)
         except OSError:
             return
 

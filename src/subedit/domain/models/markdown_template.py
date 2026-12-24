@@ -69,15 +69,25 @@ class MarkdownTemplate:
     def outline(self, units: tuple[MarkdownBlock, ...], text: str) -> 'TemplateOutline':
         """How the headings of a document stand against the template, read in order, with the document's own text."""
         headings = tuple(unit for unit in units if unit.is_heading and not unit.quoted and not unit.list_depth)
-        title = document_title(headings) if self.needs_title else None
+        title = self._title_among(headings)
         opening = TemplateOutline(
             anchor=next(iter(headings), None), title=title, front_matter_title=front_matter_title(text)
         )
         if not self.sections:
             return opening
         tree = _section_tree(headings, title)
-        _gather_strays(self.sections, self.strict, tree, ())
+        _gather_strays(self.sections, self.strict, tree, [])
         return opening.joined(_compare(self.sections, self.strict, tree, None, self.level))
+
+    # A level 1 heading that alone names a section the document must hold is that section at the wrong level.
+    def _title_among(self, headings: tuple[MarkdownBlock, ...]) -> MarkdownBlock | None:
+        title = document_title(headings) if self.needs_title else None
+        if title is None:
+            return None
+        section = _section_titled(self.sections, title.text)
+        if section is None or section.optional:
+            return title
+        return title if any(section.is_titled(other.text) for other in headings if other is not title) else None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -155,10 +165,17 @@ class _HeadingNode:
         siblings.sort(key=lambda node: node.heading.range.start)
 
 
-# A heading no section stands for where it sits, and whether the template leaves it free to sit there.
-class _Unlisted(typing.NamedTuple):
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Unlisted:
+    """A heading no section stands for where it sits, and whether the template leaves it free to sit there."""
+
     node: _HeadingNode
+    siblings: list[_HeadingNode]
     free: bool
+
+    @property
+    def is_still_there(self) -> bool:
+        return self.node.siblings is self.siblings
 
 
 # A heading nests under the nearest one before it at a lower level, and the title sits apart from them all.
@@ -186,28 +203,44 @@ def _gather_strays(
     sections: tuple[TemplateSection, ...],
     strict: bool,
     nodes: list[_HeadingNode],
-    following: tuple[_Unlisted, ...],
+    following: list[_Unlisted],
 ) -> None:
+    # What followed each section that moved, where its own subsections were left behind.
+    left_behind: dict[_HeadingNode, list[_Unlisted]] = {}
     for section in sections:
         if any(section.is_titled(node.heading.text) for node in nodes):
             continue
-        for node, free in (*_unlisted(sections, strict, nodes), *following):
+        unlisted = [*_unlisted(sections, strict, nodes), *following]
+        for stray in unlisted:
             # An optional section may be left out, so a heading free to sit where it is stays there.
-            if section.is_titled(node.heading.text) and not (section.optional and free):
-                node.move_to(nodes)
+            if (
+                stray.is_still_there
+                and section.is_titled(stray.node.heading.text)
+                and not (section.optional and stray.free)
+            ):
+                later = _up_to_next_section(sections, stray.node)
+                left_behind[stray.node] = [other for other in unlisted if other.node in later]
+                stray.node.move_to(nodes)
                 break
-    placed = tuple(nodes)
+    unlisted = list(_unlisted(sections, strict, nodes))
     for section in sections:
-        index = next((index for index, node in enumerate(placed) if section.is_titled(node.heading.text)), None)
-        if index is None or not section.sections:
+        node = next((node for node in nodes if section.is_titled(node.heading.text)), None)
+        if node is None or not section.sections:
             continue
-        beside = tuple(
-            itertools.takewhile(lambda node: _section_titled(sections, node.heading.text) is None, placed[index + 1 :])
+        later = _up_to_next_section(sections, node)
+        beside = [other for other in unlisted if other.node in later]
+        is_last = node is nodes[-1] or nodes[-1] in later
+        _gather_strays(
+            section.sections,
+            section.strict,
+            node.children,
+            [*left_behind.get(node, ()), *beside, *(following if is_last else ())],
         )
-        after = tuple(_Unlisted(node, not strict) for node in beside if node.siblings is nodes)
-        if index + 1 + len(beside) == len(placed):
-            after += tuple(unlisted for unlisted in following if unlisted.node.siblings is not nodes)
-        _gather_strays(section.sections, section.strict, placed[index].children, after)
+
+
+def _up_to_next_section(sections: tuple[TemplateSection, ...], node: _HeadingNode) -> list[_HeadingNode]:
+    later = node.siblings[node.siblings.index(node) + 1 :]
+    return list(itertools.takewhile(lambda other: _section_titled(sections, other.heading.text) is None, later))
 
 
 # The headings among the nodes and below them that no section stands for, in the order of the document.
@@ -217,7 +250,7 @@ def _unlisted(
     for node in nodes:
         section = _section_titled(sections, node.heading.text)
         if section is None:
-            yield _Unlisted(node, not strict)
+            yield _Unlisted(node, nodes, not strict)
         subsections = section.sections if section is not None else ()
         yield from _unlisted(subsections, section is not None and section.strict and bool(subsections), node.children)
 

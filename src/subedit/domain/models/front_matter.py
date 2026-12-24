@@ -16,5 +16,8 @@ def front_matter_title(text: str) -> str:
     front_matter = _FRONT_MATTER.match(text)
     if front_matter is None:
         return ''
-    title = _TITLE.search(_TOML_TABLE.split(front_matter['body'], maxsplit=1)[0])
+    body = front_matter['body']
+    if front_matter['fence'] == '+++':
+        body = _TOML_TABLE.split(body, maxsplit=1)[0]
+    title = _TITLE.search(body)
     return title['value'].strip().strip('\'"').strip() if title is not None else ''

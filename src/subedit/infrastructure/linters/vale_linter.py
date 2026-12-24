@@ -1,5 +1,6 @@
 import dataclasses
 import importlib.util
+import json
 import pathlib
 import shutil
 import subprocess
@@ -157,7 +158,7 @@ class ValeLinter(ExternalLinter):
             self._notices[_UNFETCHED_GRAMMARS] = None
         # Vale found nothing because it stopped, which must not read as a clean run.
         if process.returncode:
-            self._notices[f'vale: the bundled config failed to run. {" ".join(process.stderr.split())}'] = None
+            self._notices[f'vale: the bundled config failed to run. {_failure_text(process.stderr)}'] = None
         return process.stdout
 
     def _finish_download(self) -> None:
@@ -171,9 +172,8 @@ class ValeLinter(ExternalLinter):
         except (OSError, subprocess.TimeoutExpired):
             return
 
-    # Vale prints its help rather than look for a config when it is given no text.
     def _finds_no_config(self) -> bool:
-        process = self._run_vale(['--path=draft.md'], 'A draft.\n', _TIMEOUT_SECONDS)
+        process = self._run_vale(['--path=draft.md'], None, _TIMEOUT_SECONDS)
         return process is not None and _NO_CONFIG_CODE in process.stderr
 
     def _run_vale(
@@ -238,6 +238,14 @@ def _inside_code_span(document: Document, line: int, column: int) -> bool:
 # The vale extra installs its launcher beside this interpreter, which uvx does not put on PATH.
 def _default_executable() -> str:
     return shutil.which('vale', path=str(pathlib.Path(sys.executable).parent)) or 'vale'
+
+
+# Vale reports why it stopped as a JSON object, which may follow warnings in plain text.
+def _failure_text(stderr: str) -> str:
+    try:
+        return str(json.loads(stderr[stderr.index('{') :])['Text'])
+    except (ValueError, KeyError):
+        return ' '.join(stderr.split())
 
 
 def _missing_grammar_advice(stderr: str) -> tuple[str, ...]:

@@ -204,6 +204,12 @@ def test_vale_counts_as_missing_until_the_extra_has_downloaded_it(
     assert linter.is_available() is True
 
 
+# A fake `vale sync` writes a grammar beside the config it is given, as the real one does.
+_FETCH_GRAMMAR = (
+    'folder="$(dirname "${1#--config=}")/styles/config/grammars"\nmkdir -p "$folder"\ntouch "$folder/python.wasm"\n'
+)
+
+
 def test_vale_fetches_the_grammars_of_its_bundled_config_only_while_one_is_missing(
     project: Project, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -238,6 +244,29 @@ def test_a_failed_fetch_leaves_no_grammar_behind_and_is_retried_an_hour_later(pr
     assert _count_lines(syncs) == 2
 
 
+def test_a_fetch_that_never_answers_is_given_up_and_counts_as_failed(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('subedit.infrastructure.linters.vale_grammars._FETCH_TIMEOUT_SECONDS', 0.2)
+    linter, syncs, _ = _linter_syncing(project, 'exec sleep 5\n')
+
+    linter.prepare()
+    linter.prepare()
+    assert _count_lines(syncs) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root writes anywhere')
+def test_an_install_subedit_cannot_write_to_is_left_without_grammars(project: Project) -> None:
+    linter, syncs, _ = _linter_syncing(project, _FETCH_GRAMMAR)
+    bundled = project.root / 'bundled'
+    bundled.chmod(0o555)
+    try:
+        linter.prepare()
+    finally:
+        bundled.chmod(0o755)
+    assert _count_lines(syncs) == 0
+
+
 def test_vale_too_old_for_grammars_is_asked_to_fetch_them_once(project: Project) -> None:
     linter, syncs, _ = _linter_syncing(project, 'exit 0\n')
 
@@ -260,7 +289,11 @@ def test_vale_passes_on_its_advice_about_a_grammar_the_repository_config_lacks(p
     ('bundled_run', 'said'),
     [
         pytest.param('echo \'W101 grammar "python" is not installed\' >&2', 'may have missed some', id='missing'),
-        pytest.param('echo "grammar python: unexpected EOF" >&2; exit 2', 'unexpected EOF', id='damaged'),
+        pytest.param(
+            'echo \'{"Text": "grammar python: unexpected EOF", "Code": "E100"}\' >&2; exit 2',
+            'failed to run. grammar python: unexpected EOF',
+            id='damaged',
+        ),
         pytest.param('echo "W101 \'Grammars\' is not a core option" >&2', None, id='a Vale older than grammars'),
         pytest.param('true', None, id='nothing to say, as on Markdown'),
     ],
@@ -595,12 +628,6 @@ def _fake_vale(project: Project, body: str) -> pathlib.Path:
     executable = project.write('bin/vale', '#!/bin/sh\n' + body)
     executable.chmod(0o755)
     return executable
-
-
-# A fake `vale sync` writes a grammar beside the config it is given, as the real one does.
-_FETCH_GRAMMAR = (
-    'folder="$(dirname "${1#--config=}")/styles/config/grammars"\nmkdir -p "$folder"\ntouch "$folder/python.wasm"\n'
-)
 
 
 def _linter_syncing(
