@@ -1,4 +1,3 @@
-import configparser
 import dataclasses
 import importlib.util
 import pathlib
@@ -16,6 +15,7 @@ from ...domain.models.prose import code_spans
 from ...domain.models.prose_map import ProseMap
 from ...domain.ports.external_linter import ExternalLinter
 from .source_path import as_known_path
+from .vale_grammars import ValeGrammars
 
 
 _TIMEOUT_SECONDS = 30
@@ -27,14 +27,14 @@ _PREPARE_TIMEOUT_SECONDS = 900
 _BUNDLED_CONFIG = pathlib.Path(__file__).resolve().parents[2] / 'vale' / 'vale.ini'
 # Vale exits with this code when its own search finds no config.
 _NO_CONFIG_CODE = 'E100'
-# Vale warns with this code when a grammar a config needs is missing, and then finds comments by their delimiters.
-_MISSING_GRAMMAR_CODE = 'W101'
-# Where `vale sync` puts each grammar, under the config's styles.
-_GRAMMARS_FOLDER = pathlib.Path('config') / 'grammars'
-# What a run on the bundled config says while its grammars are missing.
+# Vale opens with this when a grammar a config needs is missing, and then finds comments by their delimiters.
+# The code alone also covers settings Vale does not know, as one older than grammars says of the bundled config.
+_MISSING_GRAMMAR = 'W101 grammar '
+# What a run on the bundled config says while a grammar it needs is missing.
 _UNFETCHED_GRAMMARS = (
     'vale: the grammars of the bundled config are not fetched yet, so Vale found comments by their delimiters '
-    'and may have missed some. Run subedit again with a network connection to fetch them.'
+    'and may have missed some. Fetching them takes a network connection and an install subedit can write to, '
+    'and subedit tries again an hour after a fetch fails.'
 )
 # The vale extra's placeholder is smaller than this until the real binary replaces it.
 _PLACEHOLDER_BYTES = 1000
@@ -83,6 +83,7 @@ class ValeLinter(ExternalLinter):
         self._executable = executable or _default_executable()
         self._aliases = dict(aliases or {})
         self._fallback_config = fallback_config
+        self._grammars = ValeGrammars(fallback_config)
         self._needs_fallback = False
         # What a batch found in each file, by its resolved path.
         self._read_ahead: dict[str, _ReadAhead] = {}
@@ -93,18 +94,16 @@ class ValeLinter(ExternalLinter):
         return shutil.which(self._executable) is not None and _launcher_is_ready()
 
     def prepare(self) -> None:
-        """Let the vale extra finish its download and fetch the bundled config's grammars.
+        """Let the vale extra finish its download, and fetch the bundled config's grammars where that config is used.
 
-        Progress goes to stderr, so a waiting command shows why, and stdout stays free for a draft.
+        Progress is left on stderr, so a waiting command shows why.
         """
         if shutil.which(self._executable) is None:
             return
-        if not _launcher_is_ready() and not _wait_for([self._executable, '--version'], subprocess.DEVNULL):
-            return
-        if not _lacks_grammars(self._fallback_config):
-            return
-        # Vale draws its progress on stdout.
-        _wait_for([self._executable, f'--config={self._fallback_config}', 'sync'], _stderr_or_nothing())
+        if not _launcher_is_ready():
+            self._finish_download()
+        if self.is_available() and self._grammars.are_missing() and self._finds_no_config():
+            self._grammars.fetch(self._executable)
 
     def notices(self) -> tuple[str, ...]:
         return tuple(self._notices)
@@ -146,19 +145,36 @@ class ValeLinter(ExternalLinter):
             if process is None:
                 return None
             if _NO_CONFIG_CODE not in process.stderr:
-                self._note_lacks_grammars(process.stderr)
+                # The repository's own config is the author's to fix, so Vale's own advice passes through.
+                for advice in _missing_grammar_advice(process.stderr):
+                    self._notices[f'vale: {advice}'] = None
                 return process.stdout
             self._needs_fallback = True
-            if _lacks_grammars(self._fallback_config):
-                self._notices[_UNFETCHED_GRAMMARS] = None
         process = self._run_vale([f'--config={self._fallback_config}', *arguments], text, timeout)
-        return None if process is None else process.stdout
+        if process is None:
+            return None
+        if _missing_grammar_advice(process.stderr):
+            self._notices[_UNFETCHED_GRAMMARS] = None
+        # Vale found nothing because it stopped, which must not read as a clean run.
+        if process.returncode:
+            self._notices[f'vale: the bundled config failed to run. {" ".join(process.stderr.split())}'] = None
+        return process.stdout
 
-    # The repository's own config is the author's to fix, so Vale's own advice passes through.
-    def _note_lacks_grammars(self, stderr: str) -> None:
-        for line in stderr.splitlines():
-            if line.startswith(_MISSING_GRAMMAR_CODE):
-                self._notices[f'vale: {line.strip()}'] = None
+    def _finish_download(self) -> None:
+        try:
+            subprocess.run(  # noqa: S603
+                [self._executable, '--version'],
+                stdout=subprocess.DEVNULL,
+                check=False,
+                timeout=_PREPARE_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return
+
+    # Vale prints its help rather than look for a config when it is given no text.
+    def _finds_no_config(self) -> bool:
+        process = self._run_vale(['--path=draft.md'], 'A draft.\n', _TIMEOUT_SECONDS)
+        return process is not None and _NO_CONFIG_CODE in process.stderr
 
     def _run_vale(
         self, arguments: list[str], text: str | None, timeout: int
@@ -224,34 +240,8 @@ def _default_executable() -> str:
     return shutil.which('vale', path=str(pathlib.Path(sys.executable).parent)) or 'vale'
 
 
-# Whether a grammar the config names is missing, as each is until `vale sync` puts it beside the styles.
-def _lacks_grammars(config: pathlib.Path) -> bool:
-    parser = configparser.ConfigParser(interpolation=None)
-    try:
-        # Vale's global settings come before any section, which configparser needs a header for.
-        parser.read_string('[global]\n' + config.read_text(encoding='utf-8'))
-    except (OSError, configparser.Error):
-        return False
-    settings = parser['global']
-    folder = config.parent / settings.get('StylesPath', '') / _GRAMMARS_FOLDER
-    names = [name.strip() for name in settings.get('Grammars', '').split(',') if name.strip()]
-    return any(not (folder / f'{name}.wasm').is_file() for name in names)
-
-
-def _wait_for(command: list[str], stdout: int) -> bool:
-    try:
-        subprocess.run(command, stdout=stdout, check=False, timeout=_PREPARE_TIMEOUT_SECONDS)  # noqa: S603
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return True
-
-
-# A captured stderr, as under a test, has no descriptor for a child process to write to.
-def _stderr_or_nothing() -> int:
-    try:
-        return sys.stderr.fileno()
-    except (OSError, ValueError, AttributeError):
-        return subprocess.DEVNULL
+def _missing_grammar_advice(stderr: str) -> tuple[str, ...]:
+    return tuple(line.strip() for line in stderr.splitlines() if line.startswith(_MISSING_GRAMMAR))
 
 
 # The vale extra downloads the real binary on its first run, in place of a small placeholder.

@@ -1,9 +1,11 @@
 import dataclasses
 import importlib.machinery
 import importlib.util
+import os
 import pathlib
 import shutil
 import subprocess
+import time
 import typing
 
 import autocorrect_py
@@ -202,24 +204,50 @@ def test_vale_counts_as_missing_until_the_extra_has_downloaded_it(
     assert linter.is_available() is True
 
 
-def test_vale_fetches_the_grammars_of_its_bundled_config_only_while_one_is_missing(project: Project) -> None:
-    config = project.write(
-        'bundled/vale.ini', 'StylesPath = styles\nGrammars = python, go\n\n[*.py]\nBasedOnStyles = x\n'
-    )
-    grammars = project.root / 'bundled' / 'styles' / 'config' / 'grammars'
-    calls = project.root / 'calls.log'
-    fake_vale = _fake_vale(project, f'echo "$@" >> {calls}\nmkdir -p {grammars}\ntouch {grammars}/python.wasm\n')
-    linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
+def test_vale_fetches_the_grammars_of_its_bundled_config_only_while_one_is_missing(
+    project: Project, capfd: pytest.CaptureFixture[str]
+) -> None:
+    linter, syncs, grammars = _linter_syncing(project, f'echo syncing\n{_FETCH_GRAMMAR}')
 
     linter.prepare()
-    assert calls.read_text(encoding='utf-8').splitlines() == [f'--config={config} sync']
-    (grammars / 'go.wasm').touch()
     linter.prepare()
-    assert len(calls.read_text(encoding='utf-8').splitlines()) == 1, 'a sync downloads every grammar again'
+    assert (grammars / 'python.wasm').is_file()
+    assert _count_lines(syncs) == 1, 'a sync downloads every grammar again'
+    assert 'syncing' not in capfd.readouterr().out, 'stdout stays free for a draft'
+
+
+def test_vale_fetches_no_grammars_where_the_repository_has_its_own_config(project: Project) -> None:
+    linter, syncs, _ = _linter_syncing(project, _FETCH_GRAMMAR, finds_config=True)
+
+    linter.prepare()
+    assert _count_lines(syncs) == 0
+
+
+def test_a_failed_fetch_leaves_no_grammar_behind_and_is_retried_an_hour_later(project: Project) -> None:
+    linter, syncs, grammars = _linter_syncing(project, f'{_FETCH_GRAMMAR}exit 1\n')
+
+    linter.prepare()
+    linter.prepare()
+    assert not grammars.exists(), 'a fetch cut short may have written half a grammar'
+    assert _count_lines(syncs) == 1, 'each command would wait on the same failure'
+
+    [marker] = (project.root / 'bundled').glob('.grammars-*')
+    an_hour_ago = time.time() - 3601
+    os.utime(marker, (an_hour_ago, an_hour_ago))
+    linter.prepare()
+    assert _count_lines(syncs) == 2
+
+
+def test_vale_too_old_for_grammars_is_asked_to_fetch_them_once(project: Project) -> None:
+    linter, syncs, _ = _linter_syncing(project, 'exit 0\n')
+
+    linter.prepare()
+    linter.prepare()
+    assert _count_lines(syncs) == 1
 
 
 def test_vale_passes_on_its_advice_about_a_grammar_the_repository_config_lacks(project: Project) -> None:
-    advice = 'W101 grammar python is not installed, add it to .vale.ini and run vale sync'
+    advice = 'W101 grammar python is not installed; add it to .vale.ini and run vale sync'
     fake_vale = _fake_vale(project, f'cat > /dev/null\necho "{advice}" >&2\necho "{{}}"\n')
     linter = ValeLinter(executable=str(fake_vale))
     for name in ('a.py', 'b.py'):
@@ -228,16 +256,30 @@ def test_vale_passes_on_its_advice_about_a_grammar_the_repository_config_lacks(p
     assert linter.notices() == (f'vale: {advice}',), 'the author fixes their own config, once'
 
 
-def test_vale_says_when_the_bundled_config_runs_without_its_grammars(project: Project) -> None:
+@pytest.mark.parametrize(
+    ('bundled_run', 'said'),
+    [
+        pytest.param('echo \'W101 grammar "python" is not installed\' >&2', 'may have missed some', id='missing'),
+        pytest.param('echo "grammar python: unexpected EOF" >&2; exit 2', 'unexpected EOF', id='damaged'),
+        pytest.param('echo "W101 \'Grammars\' is not a core option" >&2', None, id='a Vale older than grammars'),
+        pytest.param('true', None, id='nothing to say, as on Markdown'),
+    ],
+)
+def test_vale_says_when_the_bundled_config_checked_only_in_part(
+    project: Project, bundled_run: str, said: str | None
+) -> None:
     config = project.write('bundled/vale.ini', 'StylesPath = styles\nGrammars = python\n')
     fake_vale = _fake_vale(
-        project, 'cat > /dev/null\ncase "$*" in *--config=*) echo "{}" ;; *) echo E100 >&2 ;; esac\n'
+        project, f'cat > /dev/null\ncase "$*" in *--config=*) echo "{{}}"; {bundled_run} ;; *) echo E100 >&2 ;; esac\n'
     )
     linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
     linter.run(Document(uri=(project.root / 'a.py').as_uri(), text='# a note\n', language_id='python'), ProseMap())
 
-    [notice] = linter.notices()
-    assert 'may have missed some' in notice, 'a check that read comments only in part must not read as clean'
+    notices = linter.notices()
+    if said is None:
+        assert notices == ()
+    else:
+        assert said in notices[0], 'a check that read comments only in part must not read as clean'
 
 
 @pytest.mark.skipif(shutil.which('vale') is None, reason='vale is not installed')
@@ -553,3 +595,26 @@ def _fake_vale(project: Project, body: str) -> pathlib.Path:
     executable = project.write('bin/vale', '#!/bin/sh\n' + body)
     executable.chmod(0o755)
     return executable
+
+
+# A fake `vale sync` writes a grammar beside the config it is given, as the real one does.
+_FETCH_GRAMMAR = (
+    'folder="$(dirname "${1#--config=}")/styles/config/grammars"\nmkdir -p "$folder"\ntouch "$folder/python.wasm"\n'
+)
+
+
+def _linter_syncing(
+    project: Project, sync: str, *, finds_config: bool = False
+) -> tuple[ValeLinter, pathlib.Path, pathlib.Path]:
+    config = project.write('bundled/vale.ini', 'StylesPath = styles\nGrammars = python\n\n[*.py]\nBasedOnStyles = x\n')
+    syncs = project.write('syncs.log', '')
+    search = 'echo "{}"' if finds_config else 'echo E100 >&2'
+    fake_vale = _fake_vale(
+        project, f'if [ "$2" != sync ]; then cat > /dev/null; {search}; exit 0; fi\necho sync >> {syncs}\n{sync}'
+    )
+    linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
+    return linter, syncs, config.parent / 'styles' / 'config' / 'grammars'
+
+
+def _count_lines(path: pathlib.Path) -> int:
+    return len(path.read_text(encoding='utf-8').splitlines())

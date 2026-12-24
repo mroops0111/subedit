@@ -15,6 +15,7 @@ build/
 # Tooling caches
 # Vale grammars, which `vale sync` fetches on first use.
 src/subedit/vale/styles/config/
+src/subedit/vale/.grammars-*
 .ruff_cache/
 .pytest_cache/
 .coverage

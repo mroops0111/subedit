@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs subedit from PyPI through uvx, so the plugin needs nothing installed but uv.
 # With "prepare", a session start, it warms the same environment in the background instead,
-# because the first run installs subedit and downloads Vale, which no edit should wait on.
+# because the first run installs subedit and downloads Vale and its grammars, which no edit should wait on.
 set -uo pipefail
 
 SPEC='subedit[vale]>=0.6.1'
@@ -63,7 +63,8 @@ fi
 if [ "${1:-}" = prepare ]; then
     # Offline, the session's own check runs only once a warm environment exists, so a first session never waits.
     printf '%s' "$PAYLOAD" | uvx --offline --python "$PYTHON" --from "$SPEC" subedit-hook 2>/dev/null
-    nohup uvx --python "$PYTHON" --from "$SPEC" vale --version >/dev/null 2>&1 </dev/null &
+    # Checking an empty draft fetches all a check needs.
+    nohup uvx --python "$PYTHON" --from "$SPEC" subedit check - --stdin-filename draft.md >/dev/null 2>&1 </dev/null &
     exit 0
 fi
 

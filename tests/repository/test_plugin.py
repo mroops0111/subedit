@@ -1,12 +1,16 @@
+import io
 import json
 import pathlib
 import re
 import subprocess
+import time
 import typing
 
 import pytest
 from factories import REPOSITORY_ROOT, Project
 
+from subedit.infrastructure.linters.vale_linter import ValeLinter
+from subedit.presentation.cli import app
 from subedit.presentation.harnesses import SHELL_TOOL
 from subedit.presentation.harnesses.claude_code_harness import EDIT_TOOLS
 
@@ -152,6 +156,36 @@ def test_a_session_start_warms_the_same_wrapper() -> None:
     command = load(HOOKS)['hooks']['SessionStart'][0]['hooks'][0]['command']
 
     assert command == f'{WRAPPER_COMMAND} prepare'
+
+
+def test_a_session_start_fetches_what_a_check_needs_in_the_background(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project.write('subedit.toml', '')
+    calls = project.root / 'calls.log'
+    uvx = project.write('bin/uvx', f'#!/bin/sh\necho "$@" >> {calls}\n')
+    uvx.chmod(0o755)
+    subprocess.run(
+        ['bash', str(WRAPPER), 'prepare'],
+        check=True,
+        env={'PATH': f'{uvx.parent}:/usr/bin:/bin', 'CLAUDE_PROJECT_DIR': str(project.root)},
+        input='{}',
+        text=True,
+    )
+    deadline = time.monotonic() + 5
+    while ' subedit check ' not in calls.read_text(encoding='utf-8') and time.monotonic() < deadline:
+        time.sleep(0.02)
+    [arguments] = [
+        line.split(' subedit ')[1] for line in calls.read_text(encoding='utf-8').splitlines() if ' subedit ' in line
+    ]
+
+    prepared: list[bool] = []
+    monkeypatch.setattr(ValeLinter, 'prepare', lambda _: prepared.append(True))
+    monkeypatch.setattr('sys.stdin', io.StringIO(''))
+    with pytest.raises(SystemExit) as exit_info:
+        app(arguments.split())
+    assert exit_info.value.code == 0
+    assert prepared, 'the hook itself never waits on a download, so the session start has to fetch it'
 
 
 def test_the_marketplace_points_at_the_plugin_directory() -> None:
