@@ -55,7 +55,7 @@ jobs:
       # AutoCorrect needs no step, since it arrives as a Python dependency.
       - name: Install Vale
         env:
-          VALE_VERSION: 3.18.0
+          VALE_VERSION: 3.29.0
         run: |
           curl -sSfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP" vale
@@ -63,6 +63,10 @@ jobs:
 
       - name: Confirm Vale
         run: vale --version
+
+      # Vale reads each language through a grammar, which the repository's config names and `vale sync` fetches.
+      - name: Fetch Vale grammars
+        run: vale sync
 
       - run: uv run pytest tests/ -v --tb=short --cov
 
@@ -80,7 +84,7 @@ jobs:
       # Without Vale, the check skips the rules the bundled style holds.
       - name: Install Vale
         env:
-          VALE_VERSION: 3.18.0
+          VALE_VERSION: 3.29.0
         run: |
           curl -sSfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP" vale
@@ -88,6 +92,10 @@ jobs:
 
       - name: Confirm Vale
         run: vale --version
+
+      # Vale reads each language through a grammar, which the repository's config names and `vale sync` fetches.
+      - name: Fetch Vale grammars
+        run: vale sync
 
       - run: uv run subedit check src/ tests/ README.md docs/
 

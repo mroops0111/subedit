@@ -17,7 +17,7 @@ class TemplateRule(DocumentRule[MarkdownBlock]):
         template = context.rule_set.template
         if template is None:
             return ()
-        return self.check_outline(template, template.outline(units))
+        return self.check_outline(template, template.outline(units, context.document.text))
 
     @abc.abstractmethod
     def check_outline(self, template: MarkdownTemplate, outline: TemplateOutline) -> typing.Iterable[Diagnostic]: ...
@@ -90,6 +90,40 @@ class SectionOutOfOrderRule(TemplateRule):
             )
 
 
+class SectionLevelRule(TemplateRule):
+    metadata = RuleMetadata(
+        rule_id='section-level',
+        summary=(
+            'The sections of a Markdown document sit at the heading levels its template sets, '
+            'under a title where its sections sit at level 2.'
+        ),
+        fix_kind=FixKind.REWRITE,
+    )
+
+    def check_outline(self, template: MarkdownTemplate, outline: TemplateOutline) -> typing.Iterable[Diagnostic]:
+        if template.needs_title and not outline.is_titled:
+            yield Diagnostic(
+                rule_id=self.metadata.rule_id,
+                range=_range_of(outline.anchor),
+                message=(
+                    f'The {template.name} template needs a title over its sections, which this document lacks. '
+                    'Add a level 1 heading at the top, or a title in its front matter.'
+                ),
+                fix=Fix.rewrite(),
+            )
+        for misleveled in outline.misleveled:
+            yield Diagnostic(
+                rule_id=self.metadata.rule_id,
+                range=misleveled.heading.range,
+                message=(
+                    f'The {template.name} template sets the {misleveled.heading.text} section at level '
+                    f'{misleveled.level}, so make it a level {misleveled.level} heading, '
+                    'with its subsections a level below it.'
+                ),
+                fix=Fix.rewrite(),
+            )
+
+
 class MissingSectionContentRule(TemplateRule):
     metadata = RuleMetadata(
         rule_id='missing-section-content',
@@ -99,7 +133,10 @@ class MissingSectionContentRule(TemplateRule):
 
     def check_outline(self, template: MarkdownTemplate, outline: TemplateOutline) -> typing.Iterable[Diagnostic]:
         for heading, section in outline.matched:
-            lacking = sorted(kind.described for kind in section.content - set(heading.section_content))
+            lacking = sorted(
+                kind.described
+                for kind in section.content - {kind for block in heading.section_content for kind in block.kinds}
+            )
             if not lacking:
                 continue
             yield Diagnostic(

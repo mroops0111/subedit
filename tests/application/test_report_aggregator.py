@@ -1,9 +1,11 @@
 import dataclasses
 import importlib.machinery
 import importlib.util
+import os
 import pathlib
 import shutil
 import subprocess
+import time
 import typing
 
 import autocorrect_py
@@ -200,6 +202,117 @@ def test_vale_counts_as_missing_until_the_extra_has_downloaded_it(
     assert linter.is_available() is False, 'a first edit must not wait while the extra downloads Vale'
     placeholder.write_bytes(b'\0' * 4096)
     assert linter.is_available() is True
+
+
+# A fake `vale sync` writes a grammar beside the config it is given, as the real one does.
+_FETCH_GRAMMAR = (
+    'folder="$(dirname "${1#--config=}")/styles/config/grammars"\nmkdir -p "$folder"\ntouch "$folder/python.wasm"\n'
+)
+
+
+def test_vale_fetches_the_grammars_of_its_bundled_config_only_while_one_is_missing(
+    project: Project, capfd: pytest.CaptureFixture[str]
+) -> None:
+    linter, syncs, grammars = _linter_syncing(project, f'echo syncing\n{_FETCH_GRAMMAR}')
+
+    linter.prepare()
+    linter.prepare()
+    assert (grammars / 'python.wasm').is_file()
+    assert _count_lines(syncs) == 1, 'a sync downloads every grammar again'
+    assert 'syncing' not in capfd.readouterr().out, 'stdout stays free for a draft'
+
+
+def test_vale_fetches_no_grammars_where_the_repository_has_its_own_config(project: Project) -> None:
+    linter, syncs, _ = _linter_syncing(project, _FETCH_GRAMMAR, finds_config=True)
+
+    linter.prepare()
+    assert _count_lines(syncs) == 0
+
+
+def test_a_failed_fetch_leaves_no_grammar_behind_and_is_retried_an_hour_later(project: Project) -> None:
+    linter, syncs, grammars = _linter_syncing(project, f'{_FETCH_GRAMMAR}exit 1\n')
+
+    linter.prepare()
+    linter.prepare()
+    assert not grammars.exists(), 'a fetch cut short may have written half a grammar'
+    assert _count_lines(syncs) == 1, 'each command would wait on the same failure'
+
+    [marker] = (project.root / 'bundled').glob('.grammars-*')
+    an_hour_ago = time.time() - 3601
+    os.utime(marker, (an_hour_ago, an_hour_ago))
+    linter.prepare()
+    assert _count_lines(syncs) == 2
+
+
+def test_a_fetch_that_never_answers_is_given_up_and_counts_as_failed(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('subedit.infrastructure.linters.vale_grammars._FETCH_TIMEOUT_SECONDS', 0.2)
+    linter, syncs, _ = _linter_syncing(project, 'exec sleep 5\n')
+
+    linter.prepare()
+    linter.prepare()
+    assert _count_lines(syncs) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root writes anywhere')
+def test_an_install_subedit_cannot_write_to_is_left_without_grammars(project: Project) -> None:
+    linter, syncs, _ = _linter_syncing(project, _FETCH_GRAMMAR)
+    bundled = project.root / 'bundled'
+    bundled.chmod(0o555)
+    try:
+        linter.prepare()
+    finally:
+        bundled.chmod(0o755)
+    assert _count_lines(syncs) == 0
+
+
+def test_vale_too_old_for_grammars_is_asked_to_fetch_them_once(project: Project) -> None:
+    linter, syncs, _ = _linter_syncing(project, 'exit 0\n')
+
+    linter.prepare()
+    linter.prepare()
+    assert _count_lines(syncs) == 1
+
+
+def test_vale_passes_on_its_advice_about_a_grammar_the_repository_config_lacks(project: Project) -> None:
+    advice = 'W101 grammar python is not installed; add it to .vale.ini and run vale sync'
+    fake_vale = _fake_vale(project, f'cat > /dev/null\necho "{advice}" >&2\necho "{{}}"\n')
+    linter = ValeLinter(executable=str(fake_vale))
+    for name in ('a.py', 'b.py'):
+        linter.run(Document(uri=(project.root / name).as_uri(), text='# a note\n', language_id='python'), ProseMap())
+
+    assert linter.notices() == (f'vale: {advice}',), 'the author fixes their own config, once'
+
+
+@pytest.mark.parametrize(
+    ('bundled_run', 'said'),
+    [
+        pytest.param('echo \'W101 grammar "python" is not installed\' >&2', 'may have missed some', id='missing'),
+        pytest.param(
+            'echo \'{"Text": "grammar python: unexpected EOF", "Code": "E100"}\' >&2; exit 2',
+            'failed to run. grammar python: unexpected EOF',
+            id='damaged',
+        ),
+        pytest.param('echo "W101 \'Grammars\' is not a core option" >&2', None, id='a Vale older than grammars'),
+        pytest.param('true', None, id='nothing to say, as on Markdown'),
+    ],
+)
+def test_vale_says_when_the_bundled_config_checked_only_in_part(
+    project: Project, bundled_run: str, said: str | None
+) -> None:
+    config = project.write('bundled/vale.ini', 'StylesPath = styles\nGrammars = python\n')
+    fake_vale = _fake_vale(
+        project, f'cat > /dev/null\ncase "$*" in *--config=*) echo "{{}}"; {bundled_run} ;; *) echo E100 >&2 ;; esac\n'
+    )
+    linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
+    linter.run(Document(uri=(project.root / 'a.py').as_uri(), text='# a note\n', language_id='python'), ProseMap())
+
+    notices = linter.notices()
+    if said is None:
+        assert notices == ()
+    else:
+        assert said in notices[0], 'a check that read comments only in part must not read as clean'
 
 
 @pytest.mark.skipif(shutil.which('vale') is None, reason='vale is not installed')
@@ -509,3 +622,26 @@ def test_vale_reads_many_files_in_one_run_and_lints_alone_a_text_ahead_of_its_fi
     assert read_ahead_calls <= 2, 'one run reads every file, and a second only when the bundled config stands in'
     assert len(calls) - read_ahead_calls <= 2, 'only the edited text, ahead of its file, runs alone'
     assert [sum('Semicolon' in item.rule_id for item in items) for items in found] == [2, 1, 1]
+
+
+def _fake_vale(project: Project, body: str) -> pathlib.Path:
+    executable = project.write('bin/vale', '#!/bin/sh\n' + body)
+    executable.chmod(0o755)
+    return executable
+
+
+def _linter_syncing(
+    project: Project, sync: str, *, finds_config: bool = False
+) -> tuple[ValeLinter, pathlib.Path, pathlib.Path]:
+    config = project.write('bundled/vale.ini', 'StylesPath = styles\nGrammars = python\n\n[*.py]\nBasedOnStyles = x\n')
+    syncs = project.write('syncs.log', '')
+    search = 'echo "{}"' if finds_config else 'echo E100 >&2'
+    fake_vale = _fake_vale(
+        project, f'if [ "$2" != sync ]; then cat > /dev/null; {search}; exit 0; fi\necho sync >> {syncs}\n{sync}'
+    )
+    linter = ValeLinter(executable=str(fake_vale), fallback_config=config)
+    return linter, syncs, config.parent / 'styles' / 'config' / 'grammars'
+
+
+def _count_lines(path: pathlib.Path) -> int:
+    return len(path.read_text(encoding='utf-8').splitlines())

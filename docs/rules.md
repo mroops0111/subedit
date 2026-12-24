@@ -1,6 +1,6 @@
 # Rules
 
-`subedit` ships 30 native rules, a bundled Vale style of 5 rules, and AutoCorrect. This page lists every rule by the concern it holds, and the [README](../README.md#rules) compares how the surfaces differ.
+`subedit` ships 31 native rules, a bundled Vale style of 5 rules, and AutoCorrect. This page lists every rule by the concern it holds, and the [README](../README.md#rules) compares how the surfaces differ.
 
 The Surfaces column names what each rule reads, by the names a project writes under `[surfaces]`. A rule is set for every surface by name under `[rules]`, to `"error"`, `"warning"`, or `"off"`, as in `"subedit.DateRef" = "off"`. It is set for one surface alone under `[surfaces.<name>.rules]`, as the [README](../README.md#configuration) shows. An error fails `check` and stops an agent, while a warning is shown as advice. The fix kind states who resolves a finding, as [Fix Kinds](../README.md#fix-kinds) describes.
 
@@ -21,7 +21,7 @@ A colon may stand in a heading, after a short label, or at the end of a line tha
 
 ## Wording
 
-These rules come from the bundled Vale style, and the author rewrites what they find. They run when Vale is installed, and only in a repository without its own `.vale.ini`. A repository with one runs its own styles instead, and their findings join the same report.
+These rules come from the bundled Vale style, and the author rewrites what they find. They run when Vale is installed, and only in a repository without its own `.vale.ini`. A repository with one runs its own styles instead, and their findings join the same report. Vale finds the comments of each language through a grammar. `check` and `fix` fetch the grammars of the bundled config on the first run that uses it, and say so on stderr when a run went without one. The plugin fetches them in the background as a session opens, and its hook neither waits for them nor says when one is missing. A repository with its own `.vale.ini` names its grammars under `Grammars` and runs `vale sync`. Until it does, subedit passes on Vale's advice about the missing grammar.
 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
@@ -98,11 +98,13 @@ These rules check where documentation lives, how much of it there is, and how a 
 | `signature-restating-tag` | A doc comment section that restates types the signature already carries, such as `Args:` or `@param` | `comments` | Rewrite | `error` | None |
 | `file-header-comment` | A banner comment opening the file before its first declaration | `comments` | Rewrite | `warning` | None |
 | `comment-too-long` | A comment long enough to restate the code below it | `comments` | Rewrite | `warning` | `max-plain-lines` (4), `max-internal-doc-lines` (13), `max-public-doc-lines` (20) |
-| `missing-lead-sentence` | A heading other than the document's title that opens straight into a block, such as a list, a table, or an image, with no sentence to frame it | `markdown` | Rewrite | `error` | None |
+| `missing-lead-sentence` | A heading other than the document's title that opens straight into a block, such as a list, a table, or an image, with no sentence to frame it, and a block the project names that follows another block with no sentence between | `markdown` | Rewrite | `error` | `introduced` (`[]`) |
 
 The `comment-too-long` limits are line counts, for a plain comment and for a doc comment on an internal or a public symbol, set from the 95th percentile of a measured corpus. `subedit stats` reports the same percentiles for your repository, and does so for every count a rule takes.
 
 A plain comment right under another declaration may head a group rather than document one symbol, so `plain-comment-on-public` reports that case as a warning.
+
+`missing-lead-sentence` reads only how a section opens unless a project names kinds of block under `introduced`, from `list`, `table`, `code`, `quote`, and `image`. Each named block then needs a paragraph right before it wherever it sits in a section, so a list after a code block or a table after a list is reported. Under the document's title this starts from the first paragraph, since a title often opens into a logo or badges. A section's first block stays the heading's to frame, and a template section with `lead = false` may still open straight into one. A list inside a list item belongs to the item, so only the blocks at the section's own depth count. A comment between two lists is no sentence, so the second list is reported too.
 
 ## Templates
 
@@ -113,9 +115,10 @@ These rules check a Markdown document against the template its project binds to 
 | `missing-section` | A section the template lists that the document leaves out, unless the template marks it optional | `markdown` | Rewrite | `error` | None |
 | `unexpected-section` | A section the template does not list, unless it sets `strict = false`, or one the document holds twice | `markdown` | Rewrite | `error` | None |
 | `section-out-of-order` | A section out of the order the template lists, leaving in place the longest run already in order | `markdown` | Rewrite | `error` | None |
+| `section-level` | A section at another heading level than the template sets, or a document lacking the title a template at level 2 asks for | `markdown` | Rewrite | `error` | None |
 | `missing-section-content` | A section that lacks a kind of block the template asks it for, such as a table | `markdown` | Rewrite | `error` | None |
 
-The first level 1 heading titles the document, so the template's sections are its level 2 headings, and each one's subsections a level below. A later level 1 heading opens a section the template has to list. A title matches whatever its case, its closing number signs, and its emphasis or code markup. A section that lists no subsections leaves its own free, so only a section that lists some has them checked. A finding on a missing section passes on the section's `hint`, so an agent knows what to write. A section's content is what it holds before its first subsection, and a paragraph of words around an image counts as both. An image inside a link or an HTML `img` tag counts as an image, and HTML holding words counts as a paragraph. A template or a section that allows sections it does not list sets `strict = false`, which still reports a section written twice. With `--since`, a finding on the document as a whole is reported when the baseline lacked it, wherever it sits.
+A template's `level` sets the heading level of its sections, 2 by default. At level 2 the document must have a title, which is its first level 1 heading or a `title` in its front matter, though not a heading written in HTML. A missing title is reported once, on the first heading. At level 1 the sections are the document's level 1 headings, and it needs no title. Each section's subsections sit a level below it, and a heading that matches a section's title at another level is reported with the level it should take, rather than as a missing section. A subsection too shallow is looked for only up to the next section the template lists. A heading of the same title in a section that lists no subsections stays free while the document holds the section at its own level, or may leave it out. A later level 1 heading in a document at level 2 opens a section the template has to list. A title matches whatever its case, its closing number signs, and its emphasis or code markup. A section that lists no subsections leaves its own free, so only a section that lists some has them checked. A finding on a missing section passes on the section's `hint`, so an agent knows what to write. A section's content is what it holds before its first subsection, and a paragraph of words around an image counts as both. An image inside a link or an HTML `img` tag counts as an image, and HTML holding words counts as a paragraph. A template or a section that allows sections it does not list sets `strict = false`, which still reports a section written twice. With `--since`, a finding on the document as a whole is reported when the baseline lacked it, wherever it sits.
 
 ## Titles
 

@@ -4,7 +4,7 @@ import pydantic
 
 from ...domain.models.diagnostic import SEVERITY_BY_NAME, Severity
 from ...domain.models.markdown import MarkdownContent
-from ...domain.models.markdown_template import MarkdownTemplate, TemplateSection
+from ...domain.models.markdown_template import DEFAULT_TEMPLATE_LEVEL, MarkdownTemplate, TemplateSection
 from ...domain.models.prose_language import ProseLanguage
 from .path_glob import compile_pattern
 
@@ -138,6 +138,7 @@ class TemplateTable(pydantic.BaseModel):
     paths: _Globs = pydantic.Field(min_length=1)
     sections: tuple[TemplateSectionTable, ...] = ()
     strict: bool = True
+    level: pydantic.StrictInt = DEFAULT_TEMPLATE_LEVEL
 
     # Building the template checks it, since a template refuses a title listed twice among the same sections.
     @pydantic.model_validator(mode='after')
@@ -146,7 +147,7 @@ class TemplateTable(pydantic.BaseModel):
         return self
 
     def template(self, name: str) -> MarkdownTemplate:
-        return MarkdownTemplate(name, tuple(table.section for table in self.sections), self.strict)
+        return MarkdownTemplate(name, tuple(table.section for table in self.sections), self.strict, self.level)
 
 
 class ConfigFile(pydantic.BaseModel):

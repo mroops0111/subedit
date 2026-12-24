@@ -88,7 +88,8 @@ def check(
         typer.echo(f'Unknown output format {output!r}. Choose full, actionable, or json.', err=True)
         raise typer.Exit(2)
 
-    aggregator = _build_report_aggregator(delegate)
+    external_linters = _external_linters(delegate)
+    aggregator = ReportAggregator(_build_linter(), external_linters)
     aggregator.read_ahead(documents, _rules_for)
     has_errors = False
     for document in documents:
@@ -97,6 +98,7 @@ def check(
         rendered_report = formatter(document, report)
         if rendered_report:
             typer.echo(rendered_report)
+    _echo_notices(external_linters)
     raise typer.Exit(1 if has_errors else 0)
 
 
@@ -117,7 +119,8 @@ def fix(
     if from_stdin and write:
         _usage_error('--write has no file to write when the draft comes from stdin.')
 
-    fixer = Fixer(_build_linter(), _external_linters(delegate))
+    external_linters = _external_linters(delegate)
+    fixer = Fixer(_build_linter(), external_linters)
     fixer.read_ahead(documents, _rules_for)
     changed_file_count = 0
     unresolved_finding_count = 0
@@ -144,6 +147,7 @@ def fix(
         f'{unresolved_finding_count} {"finding needs" if unresolved_finding_count == 1 else "findings need"} an author.',
         err=True,
     )
+    _echo_notices(external_linters)
     raise typer.Exit(1 if unresolved_finding_count else 0)
 
 
@@ -371,10 +375,6 @@ def _build_linter() -> Linter:
     return Linter(DEFAULT_PARSER, RuleEngine(ALL_RULES))
 
 
-def _build_report_aggregator(delegate: bool) -> ReportAggregator:
-    return ReportAggregator(_build_linter(), _external_linters(delegate))
-
-
 # A command can wait for a download, unlike the hook, and a skipped tool must not read as a clean run.
 def _external_linters(delegate: bool) -> tuple[ExternalLinter, ...]:
     if not delegate:
@@ -388,6 +388,13 @@ def _external_linters(delegate: bool) -> tuple[ExternalLinter, ...]:
                 err=True,
             )
     return EXTERNAL_LINTERS
+
+
+# A tool that checked only in part says so, so its silence does not read as a clean run.
+def _echo_notices(external_linters: tuple[ExternalLinter, ...]) -> None:
+    for external_linter in external_linters:
+        for notice in external_linter.notices():
+            typer.echo(notice, err=True)
 
 
 def _diff(before: Document, after: Document) -> str:

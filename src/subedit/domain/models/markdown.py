@@ -50,6 +50,22 @@ class MarkdownContent(enum.Enum):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class SectionBlock:
+    """A block a heading's section holds, by what it counts as and where it opens.
+
+    A paragraph of words around an image counts as both a paragraph and an image.
+    """
+
+    kinds: tuple[MarkdownContent, ...]
+    # A finding on the block sits here, so an edit further down the block does not answer for how it opens.
+    first_line: SourceRange
+
+    @property
+    def is_prose(self) -> bool:
+        return MarkdownContent.PARAGRAPH in self.kinds
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class MarkdownLine:
     """One source line of a block, its text apart from the indent or quote marker that carries it inside a container."""
 
@@ -75,7 +91,7 @@ class MarkdownBlock(ProseUnit):
     opens_item: bool = False
     quoted: bool = False
     # What a heading's section holds before its first subsection, in order.
-    section_content: tuple[MarkdownContent, ...] = ()
+    section_content: tuple[SectionBlock, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.lines:
@@ -121,7 +137,7 @@ class MarkdownBlock(ProseUnit):
     @property
     def opens_without_lead(self) -> bool:
         """Whether the heading's section opens straight into a block such as a list, with no sentence to frame it."""
-        return bool(self.section_content) and self.section_content[0] is not MarkdownContent.PARAGRAPH
+        return bool(self.section_content) and not self.section_content[0].is_prose
 
     @property
     def is_fragment(self) -> bool:

@@ -72,6 +72,22 @@ class ChoiceOption(RuleOption[str]):
 
 
 @dataclasses.dataclass(frozen=True)
+class ChoiceListOption(RuleOption[tuple[str, ...]]):
+    # The names the list may hold, such as the kinds of block a rule reads.
+    choices: tuple[str, ...]
+
+    def accepts(self, value: object) -> bool:
+        return isinstance(value, list) and all(item in self.choices for item in typing.cast(list[object], value))
+
+    @property
+    def expected(self) -> str:
+        return f'a list of {", ".join(self.choices)}'
+
+    def convert(self, value: object) -> tuple[str, ...]:
+        return tuple(typing.cast(list[str], value))
+
+
+@dataclasses.dataclass(frozen=True)
 class WordsOption(RuleOption[tuple[str, ...]]):
     def accepts(self, value: object) -> bool:
         return isinstance(value, list) and all(isinstance(item, str) for item in value)

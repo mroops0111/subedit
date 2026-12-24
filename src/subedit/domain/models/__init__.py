@@ -23,6 +23,7 @@ from .prose_language import ProseLanguage
 from .prose_map import ProseMap
 from .prose_unit import ProseLine, ProseUnit
 from .rule_option import (
+    ChoiceListOption,
     ChoiceOption,
     CountOption,
     CountRole,
@@ -41,6 +42,7 @@ __all__ = [
     'QUOTED_DOC_LAYOUT',
     'SEVERITY_BY_NAME',
     'Baseline',
+    'ChoiceListOption',
     'ChoiceOption',
     'CommentForm',
     'CommentGroup',

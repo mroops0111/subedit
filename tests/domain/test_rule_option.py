@@ -1,6 +1,7 @@
 import pytest
 
 from subedit.domain import (
+    ChoiceListOption,
     ChoiceOption,
     CountOption,
     CountRole,
@@ -25,6 +26,9 @@ def test_an_option_the_project_leaves_unset_takes_its_default() -> None:
         pytest.param(CountOption('limit', 3, CountRole.MAXIMUM), -1, False, id='negative count'),
         pytest.param(CountOption('limit', 3, CountRole.MAXIMUM), True, False, id='boolean as a count'),
         pytest.param(ChoiceOption('style', 'a', choices=('a', 'b')), 'c', False, id='unlisted choice'),
+        pytest.param(ChoiceListOption('kinds', (), choices=('a', 'b')), ['b', 'a'], True, id='listed choices'),
+        pytest.param(ChoiceListOption('kinds', (), choices=('a', 'b')), ['a', 'c'], False, id='an unlisted choice'),
+        pytest.param(ChoiceListOption('kinds', (), choices=('a', 'b')), 'a', False, id='a choice outside a list'),
         pytest.param(WordsOption('words', ()), ['npm', 3], False, id='word list holding a number'),
         pytest.param(HeadingLevelsOption('levels', ()), [1, 6], True, id='heading levels'),
         pytest.param(HeadingLevelsOption('levels', ()), [7], False, id='heading level past six'),
@@ -43,6 +47,7 @@ def test_an_option_accepts_only_values_of_its_kind(option: RuleOption[object], v
     ('option', 'value', 'expected'),
     [
         pytest.param(WordsOption('words', ()), ['npm'], ('npm',), id='word list'),
+        pytest.param(ChoiceListOption('kinds', (), choices=('a', 'b')), ['b'], ('b',), id='choice list'),
         pytest.param(HeadingLevelsOption('levels', ()), [2, 3], (2, 3), id='heading levels'),
         pytest.param(CountOption('limit', 3, CountRole.MAXIMUM), 5, 5, id='count'),
     ],

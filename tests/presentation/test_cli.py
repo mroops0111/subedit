@@ -316,6 +316,20 @@ def test_check_prepares_delegated_tools_and_says_when_one_is_missing(
     assert warned is not ready_after_prepare, 'a skipped tool must not read as a clean run'
 
 
+@pytest.mark.parametrize('command', ['check', 'fix'])
+def test_a_delegated_tool_that_checked_only_in_part_says_so(
+    project: Project, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    probe = _PreparedLinter(ready_after_prepare=True, notices=('probe: a part of it is missing',))
+    monkeypatch.setattr(cli, 'EXTERNAL_LINTERS', (probe,))
+    source = project.write('sample.py', 'def build():\n    pass\n')
+
+    with pytest.raises(SystemExit):
+        app([command, str(source)])
+
+    assert 'probe: a part of it is missing' in capsys.readouterr().err
+
+
 def test_check_passes_when_only_warnings_remain(project: Project, capsys: pytest.CaptureFixture[str]) -> None:
     source = project.write('sample.py', '# A banner about the module.\n\nVALUE = 1\n')
 
@@ -416,9 +430,13 @@ def test_fix_lays_out_a_commit_message_from_stdin_as_the_file_git_writes_it_to(
 class _PreparedLinter(ExternalLinter):
     name = 'probe'
 
-    def __init__(self, ready_after_prepare: bool) -> None:
+    def __init__(self, ready_after_prepare: bool, notices: tuple[str, ...] = ()) -> None:
         self._ready_after_prepare = ready_after_prepare
+        self._notices = notices
         self.prepared = False
+
+    def notices(self) -> tuple[str, ...]:
+        return self._notices
 
     def prepare(self) -> None:
         self.prepared = True

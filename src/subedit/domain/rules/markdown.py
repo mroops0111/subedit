@@ -1,9 +1,10 @@
+import itertools
 import re
 import typing
 
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata
-from ..models.markdown import MarkdownBlock, MarkdownBlockKind, document_title
-from ..models.rule_option import HEADING_LEVELS, ChoiceOption, HeadingLevelsOption, WordsOption
+from ..models.markdown import MarkdownBlock, MarkdownBlockKind, MarkdownContent, SectionBlock, document_title
+from ..models.rule_option import HEADING_LEVELS, ChoiceListOption, ChoiceOption, HeadingLevelsOption, WordsOption
 from ..models.rule_set import RuleSettings
 from ..models.title_case import TITLE_CASE_STYLES, TitleCaseStyle, capitalized_ambiguous_words, title_case
 from ..models.word_classes import (
@@ -23,6 +24,10 @@ EXCEPTIONS = WordsOption('exceptions', ())
 STYLE = ChoiceOption('style', 'apa', choices=tuple(TITLE_CASE_STYLES))
 # The heading levels a heading rule reads, all of them unless the project narrows it, such as to leave out a title.
 LEVELS = HeadingLevelsOption('levels', tuple(HEADING_LEVELS))
+# The kinds of block that need a sentence right before them wherever they sit in a section, none unless a project asks.
+INTRODUCED = ChoiceListOption(
+    'introduced', (), choices=tuple(kind.value for kind in MarkdownContent if kind is not MarkdownContent.PARAGRAPH)
+)
 
 
 _WORD = re.compile(r'[A-Za-z]+')
@@ -127,9 +132,10 @@ class MissingLeadSentenceRule(Rule[MarkdownBlock]):
             'never straight into a block such as a list, a table, or an image.'
         ),
         fix_kind=FixKind.REWRITE,
+        options=(INTRODUCED,),
     )
     surface = MarkdownBlock
-    # The finding sits on the heading, though it is the block below that opens the section.
+    # A finding depends on the blocks around the heading or the block it sits on.
     reads_whole_file = True
 
     def check(self, unit: MarkdownBlock, context: RuleContext) -> typing.Iterable[Diagnostic]:
@@ -139,7 +145,7 @@ class MissingLeadSentenceRule(Rule[MarkdownBlock]):
             rule_id=self.metadata.rule_id,
             range=unit.range,
             message=(
-                f'This heading opens straight into {unit.section_content[0].described}. '
+                f'This heading opens straight into {unit.section_content[0].kinds[0].described}. '
                 'Add a sentence or two under it that frames what the section holds.'
             ),
             fix=Fix.rewrite(),
@@ -149,16 +155,45 @@ class MissingLeadSentenceRule(Rule[MarkdownBlock]):
         """The findings on each heading but the document's title, and one whose template section may open into a block.
 
         A title often opens into badges or a logo, and the document's first paragraph frames the whole of it.
+        A block the project names under introduced needs a sentence right before it further down any section too,
+        which under the title starts from that first paragraph.
         """
         template = context.rule_set.template
-        outline = template.outline(units) if template is not None else None
-        title = document_title(units)
+        outline = template.outline(units, context.document.text) if template is not None else None
+        # A template at level 1 holds no title, so its first heading opens a section like any other.
+        title = outline.title if outline is not None else document_title(units)
+        introduced = frozenset(
+            MarkdownContent(name) for name in context.settings(self.metadata.rule_id).value(INTRODUCED)
+        )
         for unit in units:
+            if unit is not title:
+                section = outline.section_for(unit) if outline is not None else None
+                if section is None or section.lead:
+                    yield from self.check(unit, context)
+            blocks = unit.section_content
             if unit is title:
+                blocks = tuple(itertools.dropwhile(lambda block: not block.is_prose, blocks))
+            yield from self._unintroduced(blocks, introduced)
+
+    # The block before decides, so a section's opening, which the heading and the template's lead govern, is left out.
+    def _unintroduced(
+        self, blocks: tuple[SectionBlock, ...], introduced: frozenset[MarkdownContent]
+    ) -> typing.Iterable[Diagnostic]:
+        for previous, block in itertools.pairwise(blocks):
+            if previous.is_prose or block.is_prose:
                 continue
-            section = outline.section_for(unit) if outline is not None else None
-            if section is None or section.lead:
-                yield from self.check(unit, context)
+            kind = _first_introduced(block, introduced)
+            if kind is None:
+                continue
+            yield Diagnostic(
+                rule_id=self.metadata.rule_id,
+                range=block.first_line,
+                message=(
+                    f'This is {kind.described} right after {previous.kinds[0].described}, with no sentence between. '
+                    'Add one that says what it holds.'
+                ),
+                fix=Fix.rewrite(),
+            )
 
 
 class HeadingNotNounPhraseRule(Rule[MarkdownBlock]):
@@ -192,6 +227,10 @@ class HeadingNotNounPhraseRule(Rule[MarkdownBlock]):
             # A word opening an object marks the word before it as a verb, which only syntax could confirm.
             tentative=not is_sure,
         )
+
+
+def _first_introduced(block: SectionBlock, introduced: frozenset[MarkdownContent]) -> MarkdownContent | None:
+    return next((kind for kind in block.kinds if kind in introduced), None)
 
 
 # An instruction is a verb and its object, so a first word followed straight by an object opener,

@@ -432,6 +432,7 @@ def test_a_template_binds_to_the_files_its_paths_match(project: Project) -> None
     assert not template.strict
     assert not template.sections[1].strict
     assert template.sections[0].strict
+    assert template.level == 2, 'sections sit under the title unless the template says otherwise'
 
 
 def test_a_file_no_template_matches_has_none(project: Project) -> None:
@@ -470,6 +471,13 @@ def test_a_template_glob_reads_a_path_as_gitignore_does(
     assert (rules.template is not None) is matched
 
 
+def test_a_template_sets_the_level_of_its_sections(project: Project) -> None:
+    project.write(CONFIG_NAME, '[templates.runbook]\npaths = ["*.md"]\nlevel = 1\n')
+    template = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('deploy.md', '# Steps\n'))).template
+    assert template is not None
+    assert template.level == 1
+
+
 def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> None:
     project.write(PYPROJECT, '[tool.subedit.templates.adr]\npaths = ["docs/adr/*.md"]\n')
     rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('docs/adr/0001.md', '# Decision\n')))
@@ -496,6 +504,16 @@ def test_templates_nest_under_the_tool_table_in_pyproject(project: Project) -> N
             '[templates.adr]\npaths = ["*.md"]\nsections = [{ title = "Context", required = true }]\n',
             'required: is not a setting subedit knows',
             id='unknown key',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nlevel = 3\n',
+            'A template sets its sections at level 1 or 2',
+            id='a level past 2',
+        ),
+        pytest.param(
+            '[templates.adr]\npaths = ["*.md"]\nlevel = true\n',
+            'Input should be a valid integer',
+            id='a level that is no number',
         ),
         pytest.param(
             '[templates.adr]\npaths = ["docs/[z-a].md"]\n',

@@ -7,7 +7,7 @@ from tree_sitter import Language, Node, Parser
 from ...domain.models.document import Document
 from ...domain.models.embedded import EmbeddedDocument
 from ...domain.models.file_type import FileType
-from ...domain.models.markdown import MarkdownBlock, MarkdownBlockKind, MarkdownContent, MarkdownLine
+from ...domain.models.markdown import MarkdownBlock, MarkdownBlockKind, MarkdownContent, MarkdownLine, SectionBlock
 from ...domain.models.position import SourceRange
 from ...domain.models.prose_unit import ProseUnit
 from ...domain.ports.source_parser import ParsedDocument, SourceParser
@@ -192,16 +192,18 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
         return next((child for child in item.children if not child.type.startswith('list_marker')), None)
 
     # A heading's section holds the blocks after it, up to the section of its first subheading.
-    def _section_content(self, heading: Node, source_bytes: bytes) -> tuple[MarkdownContent, ...]:
-        content: list[MarkdownContent] = []
+    def _section_content(self, heading: Node, source_bytes: bytes) -> tuple[SectionBlock, ...]:
+        content: list[SectionBlock] = []
         sibling = heading.next_named_sibling
         while sibling is not None and sibling.type != 'section' and sibling.type not in _HEADINGS:
             if sibling.type == 'paragraph':
-                content.extend(self._paragraph_content(sibling, source_bytes))
+                kinds = self._paragraph_content(sibling, source_bytes)
             elif sibling.type == 'html_block':
-                content.extend(_html_content(source_bytes[sibling.start_byte : sibling.end_byte]))
-            elif sibling.type in _CONTENT_BY_NODE:
-                content.append(_CONTENT_BY_NODE[sibling.type])
+                kinds = _html_content(source_bytes[sibling.start_byte : sibling.end_byte])
+            else:
+                kinds = (_CONTENT_BY_NODE[sibling.type],) if sibling.type in _CONTENT_BY_NODE else ()
+            if kinds:
+                content.append(SectionBlock(kinds, _first_line(sibling, source_bytes)))
             sibling = sibling.next_named_sibling
         return tuple(content)
 
@@ -298,6 +300,12 @@ def _row(source_bytes: bytes, offset: int) -> int:
 
 def _column(source_bytes: bytes, offset: int) -> int:
     return offset - (source_bytes.rfind(b'\n', 0, offset) + 1)
+
+
+def _first_line(node: Node, source_bytes: bytes) -> SourceRange:
+    newline = source_bytes.find(b'\n', node.start_byte, node.end_byte)
+    end = node.end_byte if newline == -1 else newline
+    return SourceRange(node.start_byte, node.start_byte + len(source_bytes[node.start_byte : end].rstrip()))
 
 
 # An image is Markdown's own, or an img tag written in HTML among the text.
