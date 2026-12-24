@@ -51,13 +51,14 @@ class MarkdownContent(enum.Enum):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SectionBlock:
-    """A block a heading's section holds, by what it counts as and where it lies.
+    """A block a heading's section holds, by what it counts as and where it opens.
 
     A paragraph of words around an image counts as both a paragraph and an image.
     """
 
     kinds: tuple[MarkdownContent, ...]
-    range: SourceRange
+    # A finding on the block sits here, so an edit further down the block does not answer for how it opens.
+    first_line: SourceRange
 
     @property
     def is_prose(self) -> bool:

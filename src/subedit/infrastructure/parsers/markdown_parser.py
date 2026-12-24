@@ -203,7 +203,7 @@ class MarkdownParser(SourceParser[MarkdownBlock]):
             else:
                 kinds = (_CONTENT_BY_NODE[sibling.type],) if sibling.type in _CONTENT_BY_NODE else ()
             if kinds:
-                content.append(SectionBlock(kinds, _block_range(sibling, source_bytes)))
+                content.append(SectionBlock(kinds, _first_line(sibling, source_bytes)))
             sibling = sibling.next_named_sibling
         return tuple(content)
 
@@ -302,10 +302,10 @@ def _column(source_bytes: bytes, offset: int) -> int:
     return offset - (source_bytes.rfind(b'\n', 0, offset) + 1)
 
 
-# A block node runs on over the blank lines after it, which a finding on the block leaves out.
-def _block_range(node: Node, source_bytes: bytes) -> SourceRange:
-    end = len(source_bytes[: node.end_byte].rstrip())
-    return SourceRange(node.start_byte, max(node.start_byte, end))
+def _first_line(node: Node, source_bytes: bytes) -> SourceRange:
+    newline = source_bytes.find(b'\n', node.start_byte, node.end_byte)
+    end = node.end_byte if newline == -1 else newline
+    return SourceRange(node.start_byte, node.start_byte + len(source_bytes[node.start_byte : end].rstrip()))
 
 
 # An image is Markdown's own, or an img tag written in HTML among the text.

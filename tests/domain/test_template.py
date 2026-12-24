@@ -158,9 +158,45 @@ def test_a_section_at_another_level_is_reported_with_the_level_it_takes() -> Non
     assert nested[finding.range.start : finding.range.end] == 'Context'
 
 
+STEPS = MarkdownTemplate('steps', (TemplateSection('Context'), TemplateSection('Steps'), TemplateSection('Rollback')))
+NESTED = MarkdownTemplate(
+    'nested',
+    (TemplateSection('Plan', sections=(TemplateSection('Build', sections=(TemplateSection('Test'),)),)),),
+)
+
+
+@pytest.mark.parametrize(
+    ('template', 'headings', 'misleveled'),
+    [
+        pytest.param(STEPS, '# T|## Context|### Steps|## Rollback', ['Steps'], id='too deep after another'),
+        pytest.param(STEPS, '# T|## Context|### Steps|### Rollback', ['Steps', 'Rollback'], id='two too deep'),
+        pytest.param(STEPS, '# T|# Context|## Steps|## Rollback', ['Context'], id='the first too shallow'),
+        pytest.param(NESTED, '# T|## Plan|## Build|#### Test', ['Build'], id='a subsection too shallow'),
+        pytest.param(NESTED, '# T|## Plan|### Build|## Test', ['Test'], id='a nested subsection too shallow'),
+        pytest.param(NESTED, '# T|## Plan|## Build|## Test', ['Build', 'Test'], id='two levels of subsection'),
+    ],
+)
+def test_a_section_at_another_level_is_not_reported_missing_wherever_it_nests(
+    template: MarkdownTemplate, headings: str, misleveled: list[str]
+) -> None:
+    text = '\n\n'.join(f'{heading}\n\nText.' for heading in headings.split('|')) + '\n'
+    found = findings(text, templated(template))
+    assert [item.rule_id for item in found] == ['section-level'] * len(misleveled)
+    assert [text[item.range.start : item.range.end] for item in found] == misleveled
+
+
+def test_a_free_subsection_may_share_the_title_of_a_section_the_document_holds() -> None:
+    shared = COMPLETE.replace('We need one store.\n', 'We need one store.\n\n### Consequences\n\nFew.\n')
+    assert findings(shared) == []
+    optional = COMPLETE.replace('We need one store.\n', 'We need one store.\n\n### Links\n\nSee these.\n')
+    assert findings(optional) == [], 'a section the document may leave out is not missed'
+
+
 def test_a_subsection_takes_the_level_below_its_section() -> None:
     shallow = COMPLETE.replace('### Options Considered', '## Options Considered')
-    assert 'section-level' not in found_ids(shallow), 'a heading at level 2 opens a section of its own'
+    [finding] = findings(shallow)
+    assert finding.rule_id == 'section-level'
+    assert 'at level 3' in finding.message
     deep = COMPLETE.replace('### Options Considered', '#### Options Considered')
     [finding] = findings(deep)
     assert finding.rule_id == 'section-level'
@@ -172,6 +208,23 @@ def test_a_document_without_a_title_is_reported_once_on_its_first_heading() -> N
     [finding] = findings(untitled)
     assert finding.rule_id == 'section-level'
     assert untitled[finding.range.start : finding.range.end] == 'Context'
+
+
+@pytest.mark.parametrize(
+    ('front_matter', 'titled'),
+    [
+        pytest.param('---\nid: 1\ntitle: "Use Postgres"\n---\n', True, id='YAML'),
+        pytest.param('+++\ntitle = "Use Postgres"\n+++\n', True, id='TOML'),
+        pytest.param('---\nid: 1\n---\n', False, id='no title'),
+        pytest.param('---\ntitle: ""\n---\n', False, id='an empty title'),
+        pytest.param('---\ntitle: # later\n---\n', False, id='a comment for a title'),
+        pytest.param('---\nauthor:\n  title: Editor\n---\n', False, id='a title inside another key'),
+        pytest.param('+++\n[author]\ntitle = "Editor"\n+++\n', False, id='a title inside a TOML table'),
+    ],
+)
+def test_a_title_in_front_matter_titles_the_document(front_matter: str, titled: bool) -> None:
+    untitled = COMPLETE.replace('# Use Postgres\n\nWe pick a database.\n\n', '')
+    assert found_ids(f'{front_matter}\n{untitled}') == ([] if titled else ['section-level'])
 
 
 def test_a_template_at_level_1_holds_its_sections_at_the_top_and_needs_no_title() -> None:

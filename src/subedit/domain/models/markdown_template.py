@@ -1,15 +1,17 @@
 import bisect
 import dataclasses
+import itertools
 import re
+import typing
 
+from .front_matter import front_matter_title
 from .markdown import MarkdownBlock, MarkdownContent, document_title
 
 
-# A template's sections sit at level 1, or at level 2 under the level 1 heading that titles the document.
-TEMPLATE_LEVELS = (1, 2)
 DEFAULT_TEMPLATE_LEVEL = 2
 
-
+# A template's sections sit at level 1, or at level 2 under the title of the document.
+_TEMPLATE_LEVELS = (1, 2)
 # The delimiters of emphasis, strikethrough, and code, an underscore only where it opens or closes a word.
 _MARKUP = re.compile(r'[*`~]|(?<!\w)_+|_+(?!\w)')
 
@@ -44,7 +46,7 @@ class TemplateSection:
 class MarkdownTemplate:
     """The sections a kind of Markdown document holds, at the heading level it sets.
 
-    At level 2 the sections sit under the level 1 heading that titles the document, which it must hold.
+    At level 2 the sections sit under the document's title, a level 1 heading or the one its front matter sets.
     At level 1 they are the document's top headings, and it needs no title. Each one's subsections sit a level below it.
     A template that lists no sections leaves a document's sections free.
     """
@@ -56,20 +58,25 @@ class MarkdownTemplate:
     level: int = DEFAULT_TEMPLATE_LEVEL
 
     def __post_init__(self) -> None:
-        if self.level not in TEMPLATE_LEVELS:
-            raise ValueError(f'A template sets its sections at level {" or ".join(map(str, TEMPLATE_LEVELS))}')
+        if self.level not in _TEMPLATE_LEVELS:
+            raise ValueError(f'A template sets its sections at level {" or ".join(map(str, _TEMPLATE_LEVELS))}')
         _check_titles_differ(self.sections)
 
-    def outline(self, units: tuple[MarkdownBlock, ...]) -> 'TemplateOutline':
-        """How the headings of a document stand against the template, read in order."""
+    @property
+    def needs_title(self) -> bool:
+        return self.level > 1
+
+    def outline(self, units: tuple[MarkdownBlock, ...], text: str) -> 'TemplateOutline':
+        """How the headings of a document stand against the template, read in order, with the document's own text."""
         headings = tuple(unit for unit in units if unit.is_heading and not unit.quoted and not unit.list_depth)
-        title = document_title(headings) if self.level > 1 else None
+        title = document_title(headings) if self.needs_title else None
         opening = TemplateOutline(
-            anchor=next(iter(headings), None), title=title, untitled=self.level > 1 and title is None
+            anchor=next(iter(headings), None), title=title, front_matter_title=front_matter_title(text)
         )
         if not self.sections:
             return opening
         tree = _section_tree(headings, title)
+        _gather_strays(self.sections, self.strict, tree, ())
         return opening.joined(_compare(self.sections, self.strict, tree, None, self.level))
 
 
@@ -81,8 +88,7 @@ class TemplateOutline:
     anchor: MarkdownBlock | None = None
     # The heading that titles the document, which a template at level 1 has none of.
     title: MarkdownBlock | None = None
-    # Whether the document lacks the title its template's level asks for.
-    untitled: bool = False
+    front_matter_title: str = ''
     matched: tuple[tuple[MarkdownBlock, TemplateSection], ...] = ()
     # Each section the document leaves out, with the heading of the section that lists it.
     missing: tuple[tuple[TemplateSection, MarkdownBlock | None], ...] = ()
@@ -95,6 +101,10 @@ class TemplateOutline:
     # Each heading of a section at another level than the template sets for it.
     misleveled: tuple['MisleveledSection', ...] = ()
 
+    @property
+    def is_titled(self) -> bool:
+        return self.title is not None or bool(self.front_matter_title)
+
     def section_for(self, heading: MarkdownBlock) -> TemplateSection | None:
         return next((section for matched, section in self.matched if matched is heading), None)
 
@@ -103,7 +113,7 @@ class TemplateOutline:
         return TemplateOutline(
             anchor=self.anchor or other.anchor,
             title=self.title or other.title,
-            untitled=self.untitled or other.untitled,
+            front_matter_title=self.front_matter_title or other.front_matter_title,
             matched=self.matched + other.matched,
             missing=self.missing + other.missing,
             unexpected=self.unexpected + other.unexpected,
@@ -130,10 +140,25 @@ class MisleveledSection:
     level: int
 
 
-@dataclasses.dataclass(slots=True)
+# A node is told from another by identity, since two headings may read alike.
+@dataclasses.dataclass(slots=True, eq=False)
 class _HeadingNode:
     heading: MarkdownBlock
+    # The list the node sits in, its parent's children or the document's top headings.
+    siblings: list['_HeadingNode']
     children: list['_HeadingNode'] = dataclasses.field(default_factory=list)
+
+    def move_to(self, siblings: list['_HeadingNode']) -> None:
+        self.siblings.remove(self)
+        self.siblings = siblings
+        siblings.append(self)
+        siblings.sort(key=lambda node: node.heading.range.start)
+
+
+# A heading no section stands for where it sits, and whether the template leaves it free to sit there.
+class _Unlisted(typing.NamedTuple):
+    node: _HeadingNode
+    free: bool
 
 
 # A heading nests under the nearest one before it at a lower level, and the title sits apart from them all.
@@ -146,10 +171,59 @@ def _section_tree(headings: tuple[MarkdownBlock, ...], title: MarkdownBlock | No
             continue
         while stack and stack[-1].heading.level >= heading.level:
             stack.pop()
-        node = _HeadingNode(heading)
-        (stack[-1].children if stack else roots).append(node)
+        siblings = stack[-1].children if stack else roots
+        node = _HeadingNode(heading, siblings)
+        siblings.append(node)
         stack.append(node)
     return roots
+
+
+# A section at the wrong level nests in the wrong place,
+# too deep inside the section before it or too shallow beside its parent,
+# so each one the template would otherwise miss moves to where its title belongs before the two are compared.
+# The headings after the parent, in following, are where a subsection too shallow stands.
+def _gather_strays(
+    sections: tuple[TemplateSection, ...],
+    strict: bool,
+    nodes: list[_HeadingNode],
+    following: tuple[_Unlisted, ...],
+) -> None:
+    for section in sections:
+        if any(section.is_titled(node.heading.text) for node in nodes):
+            continue
+        for node, free in (*_unlisted(sections, strict, nodes), *following):
+            # An optional section may be left out, so a heading free to sit where it is stays there.
+            if section.is_titled(node.heading.text) and not (section.optional and free):
+                node.move_to(nodes)
+                break
+    placed = tuple(nodes)
+    for section in sections:
+        index = next((index for index, node in enumerate(placed) if section.is_titled(node.heading.text)), None)
+        if index is None or not section.sections:
+            continue
+        beside = tuple(
+            itertools.takewhile(lambda node: _section_titled(sections, node.heading.text) is None, placed[index + 1 :])
+        )
+        after = tuple(_Unlisted(node, not strict) for node in beside if node.siblings is nodes)
+        if index + 1 + len(beside) == len(placed):
+            after += tuple(unlisted for unlisted in following if unlisted.node.siblings is not nodes)
+        _gather_strays(section.sections, section.strict, placed[index].children, after)
+
+
+# The headings among the nodes and below them that no section stands for, in the order of the document.
+def _unlisted(
+    sections: tuple[TemplateSection, ...], strict: bool, nodes: list[_HeadingNode]
+) -> typing.Iterator[_Unlisted]:
+    for node in nodes:
+        section = _section_titled(sections, node.heading.text)
+        if section is None:
+            yield _Unlisted(node, not strict)
+        subsections = section.sections if section is not None else ()
+        yield from _unlisted(subsections, section is not None and section.strict and bool(subsections), node.children)
+
+
+def _section_titled(sections: tuple[TemplateSection, ...], title: str) -> TemplateSection | None:
+    return next((section for section in sections if section.is_titled(title)), None)
 
 
 def _compare(

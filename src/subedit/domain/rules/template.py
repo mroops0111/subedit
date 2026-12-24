@@ -17,7 +17,7 @@ class TemplateRule(DocumentRule[MarkdownBlock]):
         template = context.rule_set.template
         if template is None:
             return ()
-        return self.check_outline(template, template.outline(units))
+        return self.check_outline(template, template.outline(units, context.document.text))
 
     @abc.abstractmethod
     def check_outline(self, template: MarkdownTemplate, outline: TemplateOutline) -> typing.Iterable[Diagnostic]: ...
@@ -95,19 +95,19 @@ class SectionLevelRule(TemplateRule):
         rule_id='section-level',
         summary=(
             'The sections of a Markdown document sit at the heading levels its template sets, '
-            'under a level 1 title where its sections sit at level 2.'
+            'under a title where its sections sit at level 2.'
         ),
         fix_kind=FixKind.REWRITE,
     )
 
     def check_outline(self, template: MarkdownTemplate, outline: TemplateOutline) -> typing.Iterable[Diagnostic]:
-        if outline.untitled:
+        if template.needs_title and not outline.is_titled:
             yield Diagnostic(
                 rule_id=self.metadata.rule_id,
                 range=_range_of(outline.anchor),
                 message=(
-                    f'The {template.name} template sets its sections at level {template.level}, '
-                    'under a level 1 heading that titles the document, which it lacks. Add one at the top.'
+                    f'The {template.name} template needs a title over its sections, which this document lacks. '
+                    'Add a level 1 heading at the top, or a title in its front matter.'
                 ),
                 fix=Fix.rewrite(),
             )

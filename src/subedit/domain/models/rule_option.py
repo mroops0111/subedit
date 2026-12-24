@@ -72,7 +72,7 @@ class ChoiceOption(RuleOption[str]):
 
 
 @dataclasses.dataclass(frozen=True)
-class ChoicesOption(RuleOption[tuple[str, ...]]):
+class ChoiceListOption(RuleOption[tuple[str, ...]]):
     # The names the list may hold, such as the kinds of block a rule reads.
     choices: tuple[str, ...]
 

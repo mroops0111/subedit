@@ -344,7 +344,7 @@ def test_a_heading_inside_a_list_item_needs_a_lead_sentence_too() -> None:
 def test_a_listed_block_mid_section_needs_a_sentence_right_before_it(before: str, block: str) -> None:
     text = f'## Setup\n\nRun these.\n\n{before}\n{block}'
     [finding] = findings('missing-lead-sentence', markdown(text), INTRODUCED)
-    assert text[finding.range.start : finding.range.end] == block.rstrip()
+    assert text[finding.range.start : finding.range.end] == block.splitlines()[0]
     assert not findings('missing-lead-sentence', markdown(text)), 'no block needs one unless the project names it'
     introduced = f'## Setup\n\nRun these.\n\n{before}\nThen this.\n\n{block}'
     assert not findings('missing-lead-sentence', markdown(introduced), INTRODUCED)
@@ -353,6 +353,14 @@ def test_a_listed_block_mid_section_needs_a_sentence_right_before_it(before: str
 def test_only_the_blocks_named_need_a_sentence_mid_section() -> None:
     code_after_list = '## Setup\n\nRun these.\n\n- one\n\n```sh\nmake\n```\n'
     assert not findings('missing-lead-sentence', markdown(code_after_list), INTRODUCED)
+
+
+def test_blocks_under_the_title_need_a_sentence_only_after_its_first_paragraph() -> None:
+    opening = '# Project\n\n![Logo](logo.png)\n\n- [Docs](docs.md)\n\nA linter.\n'
+    assert not findings('missing-lead-sentence', markdown(opening), INTRODUCED)
+    code_then_list = opening + '\n```sh\nmake\n```\n\n- one\n'
+    [finding] = findings('missing-lead-sentence', markdown(code_then_list), INTRODUCED)
+    assert code_then_list[finding.range.start : finding.range.end] == '- one'
 
 
 def test_a_paragraph_of_words_around_an_image_introduces_the_block_after_it() -> None:

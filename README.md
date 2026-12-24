@@ -114,7 +114,7 @@ uv tool install 'subedit[vale]'   # recommended, fetches Vale for you
 uv tool install subedit           # without Vale, the native rules and AutoCorrect still run
 ```
 
-`pipx install subedit` and `pip install subedit` work as well. To try it without installing, prefix any command with `uvx`. With Vale, the first `check` or `fix` also fetches the grammars Vale reads each language with.
+`pipx install subedit` and `pip install subedit` work as well. To try it without installing, prefix any command with `uvx`. With Vale, the first `check` or `fix` also fetches the grammars Vale reads each language with, unless the repository has its own `.vale.ini`.
 
 ### Quick Start
 
@@ -451,7 +451,7 @@ sections = [
 ]
 ```
 
-By default the first level 1 heading titles the document, so a template's sections are level 2 headings, and the sections nested under one sit a level below it. A template that sets `level = 1` holds its sections at level 1 instead, and a document bound to it needs no title. Each section takes the keys below.
+By default the first level 1 heading titles the document, so a template's sections are level 2 headings, and the sections nested under one sit a level below it. A template that sets `level = 1` holds its sections at level 1 instead, and a document bound to it needs no title. A `title` in front matter counts as the document's title too. Each section takes the keys below.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -469,7 +469,7 @@ The [rule reference](docs/rules.md#templates) lists the rules that check a docum
 
 ### Rules
 
-`subedit` ships 30 native rules, a bundled Vale style of 5 rules, and AutoCorrect. Every rule is set by name under `[rules]` to `"error"`, `"warning"`, or `"off"`, or for one surface under `[surfaces.<name>.rules]`, and its fix kind follows [Fix Kinds](#fix-kinds).
+`subedit` ships 31 native rules, a bundled Vale style of 5 rules, and AutoCorrect. Every rule is set by name under `[rules]` to `"error"`, `"warning"`, or `"off"`, or for one surface under `[surfaces.<name>.rules]`, and its fix kind follows [Fix Kinds](#fix-kinds).
 
 The surfaces share one house style, and differ where their forms differ. A comment and a commit message are laid out against a width, while Markdown has none and is built from paragraphs and headings. A comment sits beside the code it explains, and a commit message tells a change.
 
